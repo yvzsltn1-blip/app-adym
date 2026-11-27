@@ -144,10 +144,15 @@ async function firebaseStore() {
     subscribe(cb, onError) {
       let config = null, schedules = null, requests = null;
       const admin = me && (me.role === 'super' || me.role === 'admin');
-      const emit = () => { if (config && schedules && requests) cb({ config, schedules, requests }); };
+      /* Takaslar: yönetici hepsini, personel yalnızca tarafı olduklarını okur (kurallar sorgu biçimini denetler). */
+      const sw = { out: null, inc: null };
+      const swaps = () => { const m = new Map(); [sw.out, sw.inc].forEach(l => (l || []).forEach(x => m.set(x.id, x))); return [...m.values()].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)); };
+      let callouts = null;
+      const emit = () => { if (config && schedules && requests && sw.out && sw.inc && callouts) cb({ config, schedules, requests, swaps: swaps(), callouts }); };
       const u1 = F.onSnapshot(ref('app', 'config'), s => { config = E.normalizeConfig(s.exists() ? s.data() : E.defaultConfig()); emit(); }, e => onError && onError(friendly(e)));
       const col = F.collection(db, 'schedules');
-      const q = admin ? col : F.query(col, F.where('status', '==', 'final'));
+      /* Personel taslakları da görür; uygulama taslağı "kesinleşmedi" uyarısıyla gösterir. */
+      const q = col;
       const u2 = F.onSnapshot(q, qs => {
         schedules = {}; qs.forEach(d => { schedules[d.id] = d.data(); }); emit();
       }, e => onError && onError(friendly(e)));
@@ -156,16 +161,58 @@ async function firebaseStore() {
         requests = []; qs.forEach(d => requests.push({ id: d.id, ...d.data() }));
         requests.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)); emit();
       }, e => onError && onError(friendly(e)));
-      return () => { u1(); u2(); u3(); };
+      const scol = F.collection(db, 'swaps'), toList = qs => { const l = []; qs.forEach(d => l.push({ id: d.id, ...d.data() })); return l; };
+      const swErr = k => e => { console.warn('Takaslar okunamadı:', e); sw[k] = []; emit(); };
+      const u4 = F.onSnapshot(admin ? scol : F.query(scol, F.where('fromUid', '==', me.uid)), qs => { sw.out = toList(qs); emit(); }, swErr('out'));
+      let u5 = () => {};
+      if (!admin && me.personId) u5 = F.onSnapshot(F.query(scol, F.where('toPersonId', '==', me.personId)), qs => { sw.inc = toList(qs); emit(); }, swErr('inc'));
+      else sw.inc = [];
+      /* Acil çağrılar: yönetici hepsini, personel yalnızca kendi kayıtlarını okur. */
+      const ccol = F.collection(db, 'callouts');
+      let u6 = () => {};
+      if (admin || me.personId) u6 = F.onSnapshot(admin ? ccol : F.query(ccol, F.where('personId', '==', me.personId)), qs => { callouts = toList(qs); emit(); }, e => { console.warn('Acil çağrılar okunamadı:', e); callouts = []; emit(); });
+      else callouts = [];
+      return () => { u1(); u2(); u3(); u4(); u5(); u6(); };
     },
+    /* Bildirim merkezinde son bakılan an (kullanıcı kaydında; kurallar yalnız bu alanın değişmesine izin verir). */
+    async markSeen(at) { try { await F.updateDoc(ref('users', me.uid), { seenAt: at }); me.seenAt = at; } catch (e) { throw friendly(e); } },
+
+    /* ---- Nöbet takasları ---- */
+    async createSwap(w) { try { await F.addDoc(F.collection(db, 'swaps'), clean({ ...w, fromUid: me.uid, status: 'peer', createdAt: Date.now() })); } catch (e) { throw friendly(e); } },
+    async answerSwap(id, accept, peerNote) {
+      try { await F.runTransaction(db, async tx => {
+        const r = await tx.get(ref('swaps', id));
+        if (!r.exists() || r.data().status !== 'peer') throw new Error('Bu takas önerisi artık geçerli değil.');
+        tx.update(ref('swaps', id), clean({ status: accept ? 'admin' : 'declined', peerAt: Date.now(), peerNote: peerNote || '' }));
+      }); } catch (e) { throw e.code ? friendly(e) : e; }
+    },
+    /* Yönetici kararı: onayda takas uygulanmış çizelgeler aynı işlemde yazılır. */
+    async resolveSwap(id, schedules, decision) {
+      try { await F.runTransaction(db, async tx => {
+        const r = await tx.get(ref('swaps', id));
+        if (!r.exists() || r.data().status !== 'admin') throw new Error('Bu takas daha önce yanıtlandı ya da geri çekildi.');
+        for (const ym of Object.keys(schedules)) {
+          const cur = await tx.get(ref('schedules', ym));
+          if (!cur.exists() || (cur.data().updatedAt || 0) !== (schedules[ym].updatedAt || 0)) throw new Error('Çizelge değişti. Tekrar deneyin.');
+        }
+        for (const ym of Object.keys(schedules)) tx.set(ref('schedules', ym), clean({ ...schedules[ym], updatedAt: Date.now(), updatedBy: me.displayName }));
+        tx.update(ref('swaps', id), clean(decision));
+      }); } catch (e) { throw e.code ? friendly(e) : e; }
+    },
+    async deleteSwap(id) { try { await F.deleteDoc(ref('swaps', id)); } catch (e) { throw friendly(e); } },
+    /* ---- Acil çağrılar (onaysız kayıt) ---- */
+    async createCallout(c) { try { await F.addDoc(F.collection(db, 'callouts'), clean({ ...c, uid: me.uid, by: me.displayName || '', createdAt: Date.now() })); } catch (e) { throw friendly(e); } },
+    async deleteCallout(id) { try { await F.deleteDoc(ref('callouts', id)); } catch (e) { throw friendly(e); } },
+    /* Yönetici acil çağrının karşılığını belirler: 'izin' (fazla mesai bakiyesi) ya da 'ucret'. */
+    async setCalloutPay(id, pay) { try { await F.updateDoc(ref('callouts', id), { pay, payBy: me.displayName || '', payAt: Date.now() }); } catch (e) { throw friendly(e); } },
     async saveConfig(cfg) { try { await F.setDoc(ref('app', 'config'), clean({ ...cfg, updatedAt: Date.now() })); } catch (e) { throw friendly(e); } },
-    async loadDocumentSettings() { try { const s = await F.getDoc(ref('documentDrafts', 'settings')); return s.exists() ? s.data() : {}; } catch (e) { throw friendly(e); } },
+    async loadDocumentSettings(key = 'settings') { try { const s = await F.getDoc(ref('documentDrafts', key)); return s.exists() ? s.data() : {}; } catch (e) { throw friendly(e); } },
     async loadDocumentDraft(key) { try { const s = await F.getDoc(ref('documentDrafts', key)); return s.exists() ? s.data() : null; } catch (e) { throw friendly(e); } },
-    async saveDocumentDraft(key, draft, settings) {
+    async saveDocumentDraft(key, draft, settings, settingsKey = 'settings') {
       try {
         const b = F.writeBatch(db), updatedAt = Date.now();
         b.set(ref('documentDrafts', key), clean({ ...draft, updatedAt }));
-        b.set(ref('documentDrafts', 'settings'), clean({ ...settings, updatedAt }));
+        b.set(ref('documentDrafts', settingsKey), clean({ ...settings, updatedAt }));
         await b.commit();
       } catch (e) { throw friendly(e); }
     },
@@ -263,6 +310,41 @@ async function firebaseStore() {
         });
       } catch (e) { throw e.code ? friendly(e) : e; }
     },
+    /* Müsaitlik istekleri: personel birden çok günü tek seferde gönderir / geri çeker. */
+    async createRequests(list) {
+      try {
+        const b = F.writeBatch(db), at = Date.now();
+        list.forEach(r => b.set(F.doc(F.collection(db, 'requests')), clean({ ...r, uid: me.uid, status: 'pending', createdAt: at })));
+        await b.commit();
+      } catch (e) { throw friendly(e); }
+    },
+    async deleteRequests(ids) {
+      try { const b = F.writeBatch(db); ids.forEach(id => b.delete(ref('requests', id))); await b.commit(); } catch (e) { throw friendly(e); }
+    },
+    /* Birden çok talebi tek işlemde yanıtla (onayda izin kayıtları config ile birlikte yazılır). */
+    async resolveRequests(ids, config, decision) {
+      try {
+        await F.runTransaction(db, async tx => {
+          const docs = await Promise.all(ids.map(id => tx.get(ref('requests', id))));
+          const current = config ? await tx.get(ref('app', 'config')) : null;
+          if (docs.some(r => !r.exists() || r.data().status !== 'pending')) throw new Error('Taleplerden bazıları daha önce yanıtlandı. Sayfayı yenileyip tekrar deneyin.');
+          if (config && (current.data().updatedAt || 0) !== (config.updatedAt || 0)) throw new Error('Veriler değişti. Tekrar deneyin.');
+          if (config) tx.set(ref('app', 'config'), clean({ ...config, updatedAt: Date.now() }));
+          ids.forEach(id => tx.update(ref('requests', id), clean(decision)));
+        });
+      } catch (e) { throw e.code ? friendly(e) : e; }
+    },
+    /* Sonuçlanmış istekleri sil ve bağlı izin kayıtlarını (config) aynı işlemde kaldır. */
+    async revokeRequests(ids, config) {
+      try {
+        await F.runTransaction(db, async tx => {
+          const current = config ? await tx.get(ref('app', 'config')) : null;
+          if (config && (current.data().updatedAt || 0) !== (config.updatedAt || 0)) throw new Error('Veriler değişti. Tekrar deneyin.');
+          if (config) tx.set(ref('app', 'config'), clean({ ...config, updatedAt: Date.now() }));
+          ids.forEach(id => tx.delete(ref('requests', id)));
+        });
+      } catch (e) { throw e.code ? friendly(e) : e; }
+    },
     async updateRequest(id, f) {
       try { await F.runTransaction(db, async tx => {
         const r = await tx.get(ref('requests', id));
@@ -284,7 +366,7 @@ function demoStore() {
   const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { /* yok say */ } listeners.forEach(f => f()); };
   const sess = () => { try { return sessionStorage.getItem(SKEY); } catch (e) { return null; } };
   const setSess = v => { try { v ? sessionStorage.setItem(SKEY, v) : sessionStorage.removeItem(SKEY); } catch (e) { /* yok say */ } };
-  const meOf = uid => { const u = db && db.users.find(x => x.uid === uid && x.active !== false); return u ? { uid: u.uid, username: u.username, displayName: u.displayName, role: u.role, personId: u.personId } : null; };
+  const meOf = uid => { const u = db && db.users.find(x => x.uid === uid && x.active !== false); return u ? { uid: u.uid, username: u.username, displayName: u.displayName, role: u.role, personId: u.personId, seenAt: u.seenAt || 0 } : null; };
   const fireAuth = () => { const m = sess() ? meOf(sess()) : null; authCbs.forEach(cb => cb(m)); };
   const wait = v => new Promise(r => setTimeout(() => r(v), 120));
   const err = m => Promise.reject(new Error(m));
@@ -312,20 +394,23 @@ function demoStore() {
     subscribe(cb) {
       const f = () => {
         const m = meOf(sess()), admin = m && m.role !== 'user';
-        const schedules = {}; Object.keys(db.schedules).forEach(k => { if (admin || db.schedules[k].status === 'final') schedules[k] = db.schedules[k]; });
+        const schedules = { ...db.schedules }; // personel taslakları da görür
         const requests = (db.requests || []).sort((a, b) => b.createdAt - a.createdAt);
-        cb(clean({ config: E.normalizeConfig(db.config), schedules, requests }));
+        const swaps = (db.swaps || []).filter(w => admin || (m && (w.fromUid === m.uid || (m.personId && w.toPersonId === m.personId)))).sort((a, b) => b.createdAt - a.createdAt);
+        const callouts = (db.callouts || []).filter(c => admin || (m && m.personId && c.personId === m.personId));
+        cb(clean({ config: E.normalizeConfig(db.config), schedules, requests, swaps, callouts }));
       };
       listeners.add(f); setTimeout(f, 0);
       return () => listeners.delete(f);
     },
     async saveConfig(cfg) { db.config = clean(cfg); persist(); return wait(); },
-    async loadDocumentSettings() { return clean(db.documentSettings || {}); },
+    async loadDocumentSettings(key = 'settings') { return clean((key === 'settings' ? db.documentSettings : db.documentDrafts?.[key]) || {}); },
     async loadDocumentDraft(key) { return clean(db.documentDrafts?.[key] || null); },
-    async saveDocumentDraft(key, draft, settings) {
+    async saveDocumentDraft(key, draft, settings, settingsKey = 'settings') {
       db.documentDrafts ||= {};
       db.documentDrafts[key] = clean({ ...draft, updatedAt: Date.now() });
-      db.documentSettings = clean(settings); persist(); return wait();
+      if (settingsKey === 'settings') db.documentSettings = clean(settings); else db.documentDrafts[settingsKey] = clean(settings);
+      persist(); return wait();
     },
     async saveDayPlan(cfg, s) { db.config = clean(cfg); db.schedules[s.ym] = clean({ ...s, updatedAt: Date.now() }); persist(); return wait(); },
     async saveSchedule(s) { db.schedules[s.ym] = clean({ ...s, updatedAt: Date.now() }); persist(); return wait(); },
@@ -365,12 +450,57 @@ function demoStore() {
       db.config = clean(config); Object.assign(db.schedules, clean(schedules)); Object.assign(r, clean(decision));
       persist(); return wait();
     },
+    async createRequests(list) {
+      const at = Date.now();
+      list.forEach((r, i) => (db.requests = db.requests || []).push({ ...clean(r), id: 'r' + at + '_' + i, uid: sess(), status: 'pending', createdAt: at }));
+      persist(); return wait();
+    },
+    async deleteRequests(ids) { db.requests = db.requests.filter(r => !ids.includes(r.id)); persist(); return wait(); },
+    async resolveRequests(ids, config, decision) {
+      const rs = ids.map(id => db.requests.find(r => r.id === id));
+      if (rs.some(r => !r || r.status !== 'pending')) throw new Error('Taleplerden bazıları daha önce yanıtlandı.');
+      if (config) db.config = clean(config);
+      rs.forEach(r => Object.assign(r, clean(decision)));
+      persist(); return wait();
+    },
+    async revokeRequests(ids, config) {
+      if (config) db.config = clean(config);
+      db.requests = db.requests.filter(r => !ids.includes(r.id));
+      persist(); return wait();
+    },
     async updateRequest(id, f) {
       const r = db.requests.find(r => r.id === id);
       if (!r || r.status !== 'pending') throw new Error('Bu talep daha önce yanıtlandı.');
       Object.assign(r, clean(f)); persist(); return wait();
     },
     async deleteRequest(id) { db.requests = db.requests.filter(r => r.id !== id); persist(); return wait(); },
+    async markSeen(at) { const u = db.users.find(x => x.uid === sess()); if (u) { u.seenAt = at; try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { /* yok say */ } } },
+    async createSwap(w) { (db.swaps = db.swaps || []).push({ ...clean(w), id: 'w' + Date.now(), fromUid: sess(), status: 'peer', createdAt: Date.now() }); persist(); return wait(); },
+    async answerSwap(id, accept, peerNote) {
+      const w = (db.swaps || []).find(x => x.id === id);
+      if (!w || w.status !== 'peer') throw new Error('Bu takas önerisi artık geçerli değil.');
+      Object.assign(w, { status: accept ? 'admin' : 'declined', peerAt: Date.now(), peerNote: peerNote || '' }); persist(); return wait();
+    },
+    async resolveSwap(id, schedules, decision) {
+      const w = (db.swaps || []).find(x => x.id === id);
+      if (!w || w.status !== 'admin') throw new Error('Bu takas daha önce yanıtlandı ya da geri çekildi.');
+      Object.keys(schedules).forEach(ym => { db.schedules[ym] = clean({ ...schedules[ym], updatedAt: Date.now() }); });
+      Object.assign(w, clean(decision)); persist(); return wait();
+    },
+    async deleteSwap(id) { db.swaps = (db.swaps || []).filter(x => x.id !== id); persist(); return wait(); },
+    async createCallout(c) {
+      const m = meOf(sess());
+      if (!m || (m.role === 'user' && c.personId !== m.personId)) return err('Yalnızca kendi adınıza acil çağrı kaydedebilirsiniz.');
+      if (!E.calloutValid(c)) return err('Geçerli bir saat aralığı girin.');
+      (db.callouts = db.callouts || []).push({ ...clean(c), id: 'c' + Date.now(), uid: m.uid, by: m.displayName || '', createdAt: Date.now() }); persist(); return wait();
+    },
+    async deleteCallout(id) { db.callouts = (db.callouts || []).filter(x => x.id !== id); persist(); return wait(); },
+    async setCalloutPay(id, pay) {
+      const m = meOf(sess()), x = (db.callouts || []).find(c => c.id === id);
+      if (!m || m.role === 'user') return err('Acil çağrının karşılığına yalnızca yönetici karar verir.');
+      if (!x || !['izin', 'ucret'].includes(pay)) return err('Kayıt bulunamadı.');
+      Object.assign(x, { pay, payBy: m.displayName || '', payAt: Date.now() }); persist(); return wait();
+    },
     resetDemo() { try { localStorage.removeItem(KEY); } catch (e) { /* yok say */ } setSess(null); db = null; }
   };
 }

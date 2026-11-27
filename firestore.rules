@@ -34,6 +34,10 @@ service cloud.firestore {
       allow create, update: if isSuper()
         || (isAdmin() && targetIsUser(uid) && request.resource.data.role == 'user');
       allow delete: if isSuper() || (isAdmin() && targetIsUser(uid));
+      // Kullanıcı yalnızca bildirim merkezinde son baktığı anı (seenAt) güncelleyebilir.
+      allow update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seenAt'])
+        && request.resource.data.seenAt is number;
     }
     match /secrets/{uid} {
       allow list: if isSuper();
@@ -41,14 +45,18 @@ service cloud.firestore {
     }
     match /documentDrafts/{draftId} {
       allow read, write: if isAdmin();
+      // Personel ortak kurum/imza bilgilerini okur (değiştiremez) ve yalnızca kendi
+      // taslaklarını (u_<uid>_ ile başlayan) okuyup yazar.
+      allow get: if isMember() && draftId == 'settings';
+      allow get, write: if isMember() && draftId.matches('u_' + request.auth.uid + '_.+');
     }
     match /app/{docId} {
       allow read: if isAdmin() || isMember();
       allow write: if isAdmin();
     }
     match /schedules/{ym} {
-      // Personel yalnızca kesinleşmiş çizelgeleri okur; taslaklar yöneticilere özeldir.
-      allow read: if isAdmin() || (isMember() && resource.data.status == 'final');
+      // Personel taslakları da okur (uygulamada "kesinleşmedi" uyarısıyla gösterilir); yalnızca yönetici yazar.
+      allow read: if isAdmin() || isMember();
       allow write: if isAdmin();
     }
     match /requests/{id} {
@@ -59,10 +67,67 @@ service cloud.firestore {
         && request.resource.data.personId == me().personId
         && request.resource.data.from is string && request.resource.data.to is string
         && request.resource.data.from <= request.resource.data.to
-        && request.resource.data.keys().hasOnly(['uid', 'status', 'personId', 'requester', 'type', 'from', 'to', 'note', 'createdAt']);
+        && request.resource.data.keys().hasOnly(['uid', 'status', 'personId', 'requester', 'type', 'from', 'to', 'note', 'createdAt', 'hours', 'kind'])
+        // Müsaitlik isteği (çizelge öncesi "müsait değilim"): tek gün.
+        && (!('kind' in request.resource.data) || (request.resource.data.kind == 'avail'
+          && request.resource.data.from == request.resource.data.to))
+        // Saatlik izin talebi: tek gün, 0-24 saat arası.
+        && (!('hours' in request.resource.data) || (request.resource.data.hours is number
+          && request.resource.data.hours > 0 && request.resource.data.hours <= 24
+          && request.resource.data.from == request.resource.data.to));
       allow update: if isAdmin();
       // Personel bekleyen talebini geri çekebilir.
       allow delete: if isAdmin() || (isMember() && resource.data.uid == request.auth.uid && resource.data.status == 'pending');
+    }
+    // Nöbet takası: öneren personel → karşı taraf kabul eder → yönetici onaylar ve çizelgeye işler.
+    // Durumlar: peer (karşı tarafta) → admin (yöneticide) → approved / rejected; ya da declined.
+    match /swaps/{id} {
+      function swapKeys() {
+        return ['fromUid', 'fromPersonId', 'fromName', 'fromDate', 'fromPost', 'toPersonId', 'toDate', 'toPost', 'note', 'status', 'createdAt'];
+      }
+      function party() {
+        return isMember() && (resource.data.fromUid == request.auth.uid || resource.data.toPersonId == me().personId);
+      }
+      allow read: if isAdmin() || party();
+      allow create: if isMember()
+        && request.resource.data.keys().hasOnly(swapKeys())
+        && request.resource.data.fromUid == request.auth.uid
+        && request.resource.data.fromPersonId == me().personId
+        && request.resource.data.toPersonId is string
+        && request.resource.data.toPersonId != me().personId
+        && request.resource.data.fromDate is string
+        && request.resource.data.status == 'peer';
+      // Karşı taraf yalnızca kabul / ret yazar.
+      allow update: if isAdmin() || (isMember()
+        && resource.data.toPersonId == me().personId
+        && resource.data.status == 'peer'
+        && request.resource.data.status in ['admin', 'declined']
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'peerAt', 'peerNote']));
+      // Öneren, sonuçlanmamış önerisini geri çekebilir.
+      allow delete: if isAdmin() || (isMember()
+        && resource.data.fromUid == request.auth.uid
+        && resource.data.status in ['peer', 'admin']);
+    }
+    // Acil çağrı: personel nöbet dışı çağrıldığında çalıştığı aralığı onaysız kaydeder.
+    // start/end 'YYYY-MM-DDTHH:MM'; hours istemcide hesaplanan süre (en fazla 48 saat).
+    match /callouts/{id} {
+      allow read: if isAdmin() || (isMember() && me().personId != '' && resource.data.personId == me().personId);
+      allow create: if (isAdmin() || (isMember() && me().personId != '' && request.resource.data.personId == me().personId))
+        && request.resource.data.keys().hasOnly(['uid', 'personId', 'start', 'end', 'hours', 'note', 'by', 'createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.personId is string
+        && request.resource.data.start is string && request.resource.data.start.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}')
+        && request.resource.data.end is string && request.resource.data.end.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}')
+        && request.resource.data.start < request.resource.data.end
+        && request.resource.data.hours is number && request.resource.data.hours > 0 && request.resource.data.hours <= 48
+        && (!('note' in request.resource.data) || (request.resource.data.note is string && request.resource.data.note.size() <= 200));
+      // Karşılığına (fazla mesai bakiyesi / ücret) yalnızca yönetici karar verir.
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pay', 'payBy', 'payAt'])
+        && request.resource.data.pay in ['izin', 'ucret']
+        && request.resource.data.payBy is string && request.resource.data.payAt is number;
+      // Personel karar verilmemiş kendi kaydını silebilir (yanlış girişi düzeltmek için); yönetici hepsini.
+      allow delete: if isAdmin() || (isMember() && resource.data.uid == request.auth.uid && !('pay' in resource.data));
     }
     match /{document=**} {
       allow read, write: if false;

@@ -3,6 +3,8 @@ import { createStore, normalizeUsername } from './store.js';
 import { buildXlsx } from './xlsx.js';
 import { pngBlob, pdfBlob, drawSchedule } from './export.js';
 import { openDocuments } from './documents.js';
+import { buildIcs } from './ics.js';
+import { buildInbox } from './inbox.js';
 
 /* ================= Yardımcılar ================= */
 const $ = (s, r = document) => r.querySelector(s);
@@ -23,6 +25,10 @@ const ICONS = {
   left: '<path d="M15 6l-6 6 6 6"/>', right: '<path d="M9 6l6 6-6 6"/>',
   spark: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M6 18l2.5-2.5M15.5 8.5L18 6"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>', print: '<path d="M7 9V4h10v5M7 17H5a1 1 0 01-1-1v-6a1 1 0 011-1h14a1 1 0 011 1v6a1 1 0 01-1 1h-2M7 14h10v6H7z"/>',
+  pdf: '<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/><path d="M9 13h6M9 17h4"/>',
+  image: '<rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M4.5 17l5-5 3.5 3.5 2.5-2.5 4 4"/>',
+  table: '<rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><path d="M3.5 9.5h17M3.5 14.5h17M9.5 4.5v15M15 4.5v15"/>',
+  tup: '<path d="M4 17l6-6 4 4 6-7M14 8h6v6"/>', tdn: '<path d="M4 7l6 6 4-4 6 7M14 16h6v-6"/>',
   down: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>', up: '<path d="M12 20V9M7 14l5-5 5 5M5 4h14"/>', trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
   plus: '<path d="M12 5v14M5 12h14"/>', pin: '<path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7"/>', user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
   out: '<path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10"/>', edit: '<path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>',
@@ -40,7 +46,9 @@ const ICONS = {
   sliders: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
   flag: '<path d="M6 21V4M6 5h12l-2.500 4 2.500 4H6"/>', box: '<path d="M4 8h16v12H4zM3 4h18v4H3zM10 12h4"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.500V5M12 19v2.500M2.500 12H5M19 12h2.500M5.300 5.300l1.800 1.800M16.900 16.900l1.800 1.800M5.300 18.700l1.800-1.800M16.900 7.100l1.800-1.800"/>',
-  rule: '<path d="M5 4h14v16H5zM9 9h6M9 13h6M9 17h3"/>', more: '<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>'
+  rule: '<path d="M5 4h14v16H5zM9 9h6M9 13h6M9 17h3"/>',
+  bell: '<path d="M6 16V11a6 6 0 0112 0v5l1.5 2h-15zM10 20.5a2 2 0 004 0"/>',
+  swap: '<path d="M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4"/>', more: '<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>'
 };
 const ic = (n, cls = '') => '<svg class="ic ' + cls + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS[n] + '</svg>';
 
@@ -179,19 +187,23 @@ function shell() {
     '<header class="top"><div class="top-in">' +
     '<a class="brand" href="#/cizelge"><span class="logo">' + ic('cal') + '</span><span><b>Nöbet</b><i>Hukuk Birimi</i></span></a>' +
     '<nav class="tabs" id="tabs"></nav>' +
+    '<button class="icon-btn bell-btn" data-act="inbox" aria-label="Bildirimler" title="Bildirimler">' + ic('bell') + '<b class="badge" id="bell-n" hidden></b></button>' +
     '<button class="me-btn" data-act="account">' + ic('user') + '<span>' + esc(me.displayName || me.username) + '</span>' + (isAdmin() ? '<em>' + ROLE_LABEL[me.role] + '</em>' : '') + '</button>' +
     '</div></header>' +
     (store.mode === 'demo' ? '<div class="demo-bar">Deneme modu — veriler yalnızca bu tarayıcıda. Gerçek kullanım için adresin sonundaki <code>?demo</code> kısmını kaldırın.</div>' : '') +
     '<main id="view"></main>';
-  if (installTools) $('.top-in').insertBefore(installTools, $('.me-btn'));
+  if (installTools) $('.top-in').insertBefore(installTools, $('.bell-btn'));
 }
 /* Personel Denge sayfasında yalnızca kendi bakiyesini görür (hesabı bir personele bağlıysa). */
 const tabAllowed = t => isAdmin() || (!t.admin && (!t.self || !!me.personId));
 function renderTabs() {
-  const pending = isAdmin() ? (data.requests || []).filter(r => r.status === 'pending').length : 0;
+  const pendAll = isAdmin() ? (data.requests || []).filter(r => r.status === 'pending') : [];
+  const leavesPending = pendAll.filter(r => !isAvail(r)).length, pendAvail = pendAll.length - leavesPending;
+  const pending = leavesPending + swapsWaiting().length;
   $('#tabs').innerHTML = TABS.filter(tabAllowed).map(t =>
     '<a href="#/' + t.id + '" class="tab' + (ui.route === t.id ? ' on' : '') + '">' + ic(t.icon) + '<span>' + (t.id === 'denge' && !isAdmin() ? 'Bakiyem' : t.label) + '</span>' +
-    (t.id === 'izinler' && pending ? '<b class="badge" title="Bekleyen izin talebi">' + pending + '</b>' : '') + '</a>').join('');
+    (t.id === 'izinler' && pending ? '<b class="badge" title="Bekleyen talep veya takas">' + pending + '</b>' : '') +
+    (t.id === 'cizelge' && pendAvail ? '<b class="badge" title="Bekleyen müsaitlik isteği">' + pendAvail + '</b>' : '') + '</a>').join('');
 }
 function parseRoute() {
   const parts = location.hash.replace(/^#\/?/, '').split('/');
@@ -210,32 +222,41 @@ document.fonts.ready.then(fitCalendar);
 /* Yönetici bildirimi: bekleyen izin talepleri her sayfada sağ altta; oradan onay / ret. */
 function renderNotices() {
   let box = $('#notice');
-  const pend = isAdmin() ? (data.requests || []).filter(r => r.status === 'pending').sort((a, b) => a.createdAt - b.createdAt) : [];
-  document.title = (pend.length ? '(' + pend.length + ') ' : '') + 'Nöbet Çizelgesi';
+  const pendAll = isAdmin() ? (data.requests || []).filter(r => r.status === 'pending').sort((a, b) => a.createdAt - b.createdAt) : [];
+  const pend = pendAll.filter(r => !isAvail(r));
+  document.title = (pendAll.length ? '(' + pendAll.length + ') ' : '') + 'Nöbet Çizelgesi';
   /* Oturum açıkken yeni talep gelirse kısa bildirim. */
   if (ui.knownReq) pend.filter(r => !ui.knownReq.has(r.id)).forEach(r => toast('Yeni izin talebi: ' + E.fullName(E.person(cfg(), r.personId)) + ', ' + E.fmtDate(r.from) + (r.to !== r.from ? ' – ' + E.fmtDate(r.to) : ''), 'warn'));
   ui.knownReq = new Set(pend.map(r => r.id));
   const hidden = ui.noticeHidden = ui.noticeHidden || new Set(), show = pend.filter(r => !hidden.has(r.id));
-  if (!show.length) { if (box) box.remove(); return; }
+  const avShow = pendAll.filter(r => isAvail(r) && !hidden.has(r.id));
+  const swShow = isAdmin() ? swapsWaiting().filter(w => !hidden.has(w.id)) : [];
+  if (!show.length && !avShow.length && !swShow.length) { if (box) box.remove(); return; }
   if (!box) { box = document.createElement('aside'); box.id = 'notice'; box.className = 'notice'; box.setAttribute('aria-live', 'polite'); document.body.appendChild(box); }
   const c = cfg();
-  box.innerHTML = '<header><b>' + ic('leave') + (show.length > 1 ? show.length + ' izin talebi bekliyor' : 'İzin talebi bekliyor') + '</b><button class="icon-btn" data-act="notice-hide" aria-label="Bildirimi gizle">' + ic('x') + '</button></header>' +
+  const avMonths = [...new Set(avShow.map(r => r.from.slice(0, 7)))].sort();
+  const avItem = avShow.length ? avMonths.map(m => { const rs = avShow.filter(r => r.from.slice(0, 7) === m), ppl = new Set(rs.map(r => r.personId)).size;
+    return '<div class="nt-item"><div class="nt-main"><b>' + E.monthLabel(m) + ' · müsaitlik istekleri</b><small>' + ppl + ' kişiden ' + rs.length + ' gün “müsait değilim”</small></div><div class="nt-act"><button class="btn sm primary" data-act="avail-review" data-ym="' + m + '">İncele</button></div></div>'; }).join('') : '';
+  box.innerHTML = '<header><b>' + ic('leave') + (!show.length ? (avShow.length ? 'Müsaitlik istekleri bekliyor' : 'Takas onayı bekliyor') : show.length > 1 ? show.length + ' izin talebi bekliyor' : 'İzin talebi bekliyor') + '</b><button class="icon-btn" data-act="notice-hide" aria-label="Bildirimi gizle">' + ic('x') + '</button></header>' +
     show.slice(0, 3).map(r => {
       const p = E.person(c, r.personId), x = { from: r.from, to: r.to }, hits = shiftsBetween(r.personId, r.from, r.to);
-      return '<div class="nt-item"><div class="nt-main">' + pname(p) + '<small>' + esc(E.leaveType(c, r.type).name) + ' · ' + E.fmtDate(r.from) + (r.to !== r.from ? ' – ' + E.fmtDate(r.to) : '') + ' · ' + E.leaveWorkdays(c, x, r.from, r.to) + ' iş günü' +
+      return '<div class="nt-item"><div class="nt-main">' + pname(p) + '<small>' + esc(E.leaveType(c, r.type).name) + ' · ' + E.fmtDate(r.from) + (r.to !== r.from ? ' – ' + E.fmtDate(r.to) : '') + ' · ' + spanTxt(r) +
         (hits.length ? ' · <b>' + hits.length + ' nöbeti var</b>' : '') + '</small>' + (r.note ? '<small class="nt-note">“' + esc(r.note) + '”</small>' : '') + '</div>' +
         '<div class="nt-act"><button class="btn sm primary" data-act="req-approve" data-id="' + r.id + '">' + ic('check') + 'Onayla</button><button class="btn sm" data-act="req-reject" data-id="' + r.id + '">Reddet</button></div></div>';
-    }).join('') + (show.length > 3 ? '<a class="nt-more" href="#/izinler">Tüm talepler (' + show.length + ')</a>' : '');
+    }).join('') + (show.length > 3 ? '<a class="nt-more" href="#/izinler">Tüm talepler (' + show.length + ')</a>' : '') + avItem +
+    swShow.slice(0, 3).map(w => '<div class="nt-item"><div class="nt-main"><b>' + ic('swap', 'inline') + ' Takas onayı bekliyor</b><small>' + esc(swapWho(w)) + ' · ' + esc(swapWhat(w)) + '</small></div><div class="nt-act"><button class="btn sm primary" data-act="swap-open" data-id="' + w.id + '">İncele</button></div></div>').join('');
 }
 function render() {
   if (!data || !me) return;
   renderTabs();
   renderNotices();
+  renderBell();
   const v = $('#view');
   const y = window.scrollY;
   requestAnimationFrame(fitCalendar);
   v.innerHTML = ({ cizelge: viewSchedule, izinler: viewLeaves, denge: viewBalance, personel: viewPeople, ayarlar: viewSettings })[ui.route]();
   if (ui.route === 'ayarlar') loadUsers();
+  if (ui.liveModal) ui.liveModal();
   window.scrollTo(0, y);
   settingsSpy();
 }
@@ -247,23 +268,27 @@ function viewSchedule() {
   const issues = sched ? E.validate(c, data.schedules, ym) : [];
   const errDays = {}; issues.forEach(i => { if (i.day != null && i.level === 'error') errDays[i.day] = (errDays[i.day] || 0) + 1; });
   const posts = E.monthPosts(c, sched);
-  const status = !sched ? '<span class="chip">Oluşturulmadı</span>' : sched.status === 'final' ? '<span class="chip ok">' + ic('check') + 'Kesinleşti</span>' : '<span class="chip draft">Taslak</span>';
+  const status = !sched ? '<span class="chip">Oluşturulmadı</span>' : sched.status === 'final' ? '<span class="chip ok">' + ic('check') + 'Kesinleşti</span>' : '<span class="chip draft' + (isAdmin() ? '' : ' loud') + '">' + (isAdmin() ? 'Taslak' : ic('alert') + 'Taslak · kesinleşmedi') + '</span>';
   const errCount = issues.filter(i => i.level === 'error').length;
+  const wd = E.monthWorkdays(c, ym);
+  const wdChip = '<span class="wd-chip" title="Yasal çalışma süresi: hafta sonu ve resmi tatiller hariç iş günü × 8 saat. Çizelge ' + E.monthlyHoursOf(c) + ' saat üzerinden hazırlanır; fark fazla mesai bakiyesine yansır."><b>' + num(wd.days) + '</b> iş günü<i></i><b>' + num(wd.hours) + '</b> saat</span>';
 
   const thisYm = today.slice(0, 7);
   let h = '<section class="page-head sched-head">' +
     '<div class="month-nav"><button class="icon-btn" data-act="month" data-n="-1" aria-label="Önceki ay">' + ic('left') + '</button>' +
     '<h1>' + E.MONTHS[E.ymParts(ym).m - 1] + ' <span>' + E.ymParts(ym).y + '</span></h1>' +
-    '<button class="icon-btn" data-act="month" data-n="1" aria-label="Sonraki ay">' + ic('right') + '</button>' + status +
+    '<button class="icon-btn" data-act="month" data-n="1" aria-label="Sonraki ay">' + ic('right') + '</button>' + status + wdChip +
     (ym !== thisYm ? '<button class="link back" data-act="this-month">Bu aya dön</button>' : '') + '</div>' +
     '<div class="actions">';
+  h += '<button class="btn" data-act="documents">' + ic('rule') + 'Belgeler</button>';
   if (isAdmin()) {
-    h += '<button class="btn" data-act="documents">' + ic('rule') + 'Belgeler</button>';
     h += '<button class="btn primary" data-act="generate">' + ic('spark') + (sched ? 'Yeniden oluştur' : 'Çizelge oluştur') + '</button>';
+    h += '<button class="btn' + (ui.rangePick ? ' primary' : '') + '" data-act="range-start" title="Takvimden tarih aralığı seçip vekil atayın">' + ic('shield') + 'Vekalet</button>';
     if (sched) h += '<button class="btn" data-act="finalize">' + ic(sched.status === 'final' ? 'undo' : 'check') + (sched.status === 'final' ? 'Taslağa al' : 'Kesinleştir') + '</button>';
   }
-  if (sched) h += '<div class="btn-group" role="group" aria-label="Çıktı"><button class="btn" data-act="pdf" title="PDF olarak indir">' + ic('down') + 'PDF</button><button class="btn" data-act="png" title="Resim (PNG) olarak indir">' + ic('down') + 'PNG</button><button class="btn" data-act="xlsx" title="Excel olarak indir">' + ic('down') + 'Excel</button><button class="btn" data-act="print" title="Yazdır">' + ic('print') + 'Yazdır</button></div>';
-  h += '<button class="btn" data-act="month-requests">Talepler ve çalışılamayan günler</button>';
+  if (sched && (isAdmin() || sched.status === 'final')) h += '<div class="btn-group export-group" role="group" aria-label="Çıktı"><button class="btn" data-act="pdf" title="PDF olarak indir">' + ic('pdf') + '<span>PDF</span></button><button class="btn" data-act="png" title="Resim (PNG) olarak indir">' + ic('image') + '<span>PNG</span></button><button class="btn" data-act="xlsx" title="Excel olarak indir">' + ic('table') + '<span>Excel</span></button><button class="btn" data-act="print" title="Yazdır">' + ic('print') + '<span>Yazdır</span></button></div>';
+  if (isAdmin()) { const n = availReqs(ym).filter(r => r.status === 'pending').length; h += '<button class="btn" data-act="month-requests">' + ic('users') + 'Müsaitlik istekleri' + (n ? ' <b class="badge">' + n + '</b>' : '') + '</button>'; }
+  else if (me.personId && openForAvail(ym)) h += '<button class="btn" data-act="avail-open" data-ym="' + ym + '">' + ic('edit') + 'Müsait olmadığım günler</button>';
   h += '<button class="icon-btn" data-act="more" title="Diğer işlemler" aria-label="Diğer işlemler">' + ic('more') + '</button>' +
     '<button class="icon-btn" data-act="help" title="Nasıl kullanılır?" aria-label="Nasıl kullanılır?">' + ic('help') + '</button>';
   h += '</div></section>';
@@ -276,18 +301,10 @@ function viewSchedule() {
       posts.map(pst => { const ids = E.dayList(sched, pst.id, td); return '<span class="tc-post"><small>' + (E.postLabel(pst) ? esc(pst.name) + ' · ' : '') + '08:00 → ' + E.fmtDate(tomorrow) + ' 08:00</small><b>' + (ids.length ? ids.map(id => esc(E.listName(E.person(c, id)))).join(', ') : '<em>—</em>') + '</b></span>'; }).join('') + '</button>';
   }
 
-  /* Kullanıcıya kendi yaklaşan nöbetleri */
+  /* Kullanıcıya kendi ayının özeti ve yaklaşan nöbetleri */
   if (me.personId && E.person(c, me.personId)) {
-    const mine = [];
-    Object.keys(data.schedules).sort().forEach(m => {
-      const s = data.schedules[m];
-      for (let d = 0; d < E.daysIn(m); d++) {
-        const date = E.dateOf(m, d);
-        if (date < today) continue;
-        posts.forEach(p => { if (E.dayList(s, p.id, d).includes(me.personId)) mine.push({ date, post: p }); });
-      }
-    });
-    h += '<section class="mine"><b>Sıradaki nöbetleriniz</b>' + (mine.length ? mine.slice(0, 4).map(x => '<span class="mine-item"><em>' + E.fmtDate(x.date) + '</em> ' + E.WEEKDAYS[E.weekdayOf(x.date)] + (posts.length > 1 && E.postLabel(x.post) ? ' · ' + esc(E.postLabel(x.post)) : '') + '</span>').join('') : '<span class="muted">Yayınlanmış yaklaşan nöbetiniz yok.</span>') + '</section>';
+    if (!isAdmin() && openForAvail(ym)) h += availCard(ym);
+    h += myMonthCard(ym);
   }
 
   /* Görünüm seçimi ve kişi lejantı */
@@ -303,11 +320,14 @@ function viewSchedule() {
 
   const schedulePeople = h;
   h = '<section class="schedule-studio">' + scheduleHeader + '<div class="studio-body"><aside class="studio-aside"><div class="studio-label">GÜNLÜK OPERASYON</div>' + (scheduleToday || '<p class="muted">Seçili ayın görev planı</p>') + '<div class="studio-label roster-label">PERSONEL / NÖBET SAYISI</div>' + schedulePeople + '<div class="studio-foot">24 / 72<span>Nöbet planlama merkezi</span></div></aside><div class="studio-main"><div class="studio-toolbar"><span class="studio-label">AYLIK GÖREV PLANI</span>' + (ui.view === 'cal' && posts.length ? '<span class="cal-legend">' + posts.map((pst, i) => i && !E.postLabel(pst) ? '' : '<span><i class="' + (i ? 'n' : 'd') + '"></i>' + esc(i ? E.postLabel(pst) : pst.name) + '</span>').join('') + '</span>' : '') + scheduleViews + '</div>';
+  h += restBox();
+  h += rangePickBar();
+  h += draftBanner(ym);
   h += ui.view === 'list' ? renderList(ym, sched, errDays) : ui.view === 'table' ? renderTable(ym, sched, errDays) : renderCal(ym, sched, errDays);
 
   h += '</div></div></section>';
-  if (!sched) h += '<p class="empty-note">' + (isAdmin() ? 'Günlere tıklayarak atamaları ve gün kısıtlarını seçin. Tüm talepleri yanıtladıktan sonra <b>Çizelge oluştur</b> düğmesine basın. Herkesin aylık hedefi 168 saattir; fazla mesai bakiyesi hedefi değiştirmez. İsterseniz <button class="link" data-act="manual">boş çizelge açın</button>.' : 'Gelecek günlere tıklayarak çalışamayacağınız günleri talep edebilirsiniz. Soluk renk bekleyen talebi, belirgin renk onaylanan günü gösterir.') + '</p>';
-  else if (isAdmin() && sched.status !== 'final') h += '<p class="hint">Taslak çizelgeyi yalnızca yöneticiler görür. <b>Kesinleştir</b>\'e bastığınızda personel de görür. Bir güne tıklayarak nöbetçiyi elle değiştirebilirsiniz; elle değiştirilen günler sabitlenir (' + ic('pin', 'pin inline') + ').</p>';
+  if (!sched) h += '<p class="empty-note">' + (isAdmin() ? 'Günlere tıklayarak atamaları ve gün kısıtlarını seçin. Tüm talepleri yanıtladıktan sonra <b>Çizelge oluştur</b> düğmesine basın. Herkesin aylık hedefi ' + E.monthlyHoursOf(cfg()) + ' saattir; fazla mesai bakiyesi hedefi değiştirmez. İsterseniz <button class="link" data-act="manual">boş çizelge açın</button>.' : 'Gelecek günlere tıklayarak çalışamayacağınız günleri talep edebilirsiniz. Soluk renk bekleyen talebi, belirgin renk onaylanan günü gösterir.') + '</p>';
+  else if (isAdmin() && sched.status !== 'final') h += '<p class="hint">Personel bu taslağı <b>“Taslak · kesinleşmedi”</b> uyarısıyla görür ve taslağa göre müsaitlik, izin ve takas talebinde bulunabilir. <b>Kesinleştir</b>\'e bastığınızda kesin çizelge olarak yayınlanır. Bir güne tıklayarak nöbetçiyi elle değiştirebilirsiniz; elle değiştirilen günler sabitlenir (' + ic('pin', 'pin inline') + ').</p>';
   else if (isAdmin()) h += '<p class="hint">Bir güne tıklayarak nöbetçiyi elle değiştirebilirsiniz. Elle değiştirilen günler sabitlenir (' + ic('pin', 'pin inline') + ') ve yeniden oluşturmada korunur.</p>';
 
   /* Denetim ve özet */
@@ -325,6 +345,20 @@ function viewSchedule() {
       '</section></div>';
   }
   return h;
+}
+
+/* Çizelgenin üstündeki küçük kutu: yöneticinin ayarladığı en az / en fazla dinlenme süresi (24'er saat). */
+function restBox() {
+  if (!isAdmin()) return '';
+  const c = cfg(), mn = E.minRestHours(c), mx = E.maxRestHours(c);
+  const row = (key, label, v, canDown, canUp) => '<div class="rb-row"><span>' + label + '</span>' +
+    '<button class="mini" data-act="rest-step" data-key="' + key + '" data-n="-24" aria-label="' + label + ' 24 saat azalt"' + (canDown ? '' : ' disabled') + '>−</button>' +
+    '<b>' + v + ' sa</b>' +
+    '<button class="mini" data-act="rest-step" data-key="' + key + '" data-n="24" aria-label="' + label + ' 24 saat artır"' + (canUp ? '' : ' disabled') + '>+</button></div>';
+  return '<div class="rest-box" title="Çizelge oluşturulurken iki nöbet arasındaki dinlenme bu aralıkta tutulur. Aşımlar denetimde uyarı olarak görünür; izinli günler en fazla süreye sayılmaz.">' +
+    '<span class="studio-label">DİNLENME SÜRESİ</span>' +
+    row('minRestHours', 'Min', mn, mn >= 24, mn + 24 <= mx) +
+    row('maxRestHours', 'Max', mx, mx - 24 >= mn, mx + 24 <= 720) + '</div>';
 }
 
 /* ---- Görünümler ---- */
@@ -357,20 +391,222 @@ function requestBadges(date) {
   const approved = (cfg().leaves || []).filter(l => l.from <= date && date <= l.to);
   const label = (r, pending) => {
     const p = E.person(cfg(), r.personId), t = E.leaveType(cfg(), r.type);
-    const text = (p ? p.name : '?') + ' · ' + (t.unavailable ? 'Çalışamaz' : t.name) + (pending ? ' (talep)' : '');
+    const meta = ' · ' + (t.unavailable ? 'Çalışamaz' : t.name) + (E.isHourly(r) ? ' ' + num(+r.hours) + ' sa' : '') + (pending ? (isAvail(r) ? ' (istek)' : ' (talep)') : '');
     const title = E.fullName(p) + ' · ' + t.name + (pending ? ' · Onay bekliyor' : ' · Yönetici onaylı');
-    return '<span class="request-day ' + (pending ? 'pending' : 'approved') + '" title="' + esc(title) + '"><span class="request-label">' + esc(text) + '</span>' + (pending ? '' : '<span class="request-check" role="img" aria-label="Yönetici onaylı">' + ic('check') + '</span>') + '</span>';
+    return '<span class="request-day ' + (pending ? 'pending' : 'approved') + '" title="' + esc(title) + '"><span class="request-label"><span class="req-name">' + esc(p ? p.name : '?') + '</span><span class="req-meta">' + esc(meta) + '</span></span>' + (pending ? '' : '<span class="request-check" role="img" aria-label="Yönetici onaylı">' + ic('check') + '</span>') + '</span>';
   };
   return reqs.map(r => label(r, true)).join('') + approved.map(l => label(l, false)).join('');
 }
+/* ================= Müsaitlik istekleri =================
+   Çizelge yayınlanmadan önce personel müsait olmadığı günleri işaretler. Bu bir izin talebi değildir:
+   yönetici isteği kabul ederse o gün "Bu günlerde çalışamam" kaydı olur ve nöbet yazılmaz; reddederse
+   istek kayıtta kalır, dağıtım etkilenmez. Her gün ayrı bir istek kaydıdır (requests, kind: 'avail'). */
+const isAvail = r => r.kind === 'avail' || !!E.leaveType(cfg(), r.type).unavailable;
+const availTypeId = () => ((cfg().leaveTypes || []).find(t => t.unavailable) || {}).id || 'uygun-degil';
+const monthRange = ym => [E.dateOf(ym, 0), E.dateOf(ym, E.daysIn(ym) - 1)];
+const availReqs = (ym, pid) => { const [a, b] = monthRange(ym); return (data.requests || []).filter(r => isAvail(r) && r.from <= b && r.to >= a && (!pid || r.personId === pid)); };
+const availLeaveOn = (pid, date) => (cfg().leaves || []).find(l => l.personId === pid && !E.isHourly(l) && E.leaveType(cfg(), l.type).unavailable && l.from <= date && date <= l.to);
+/* Personel için ay yayınlandı mı? (Personel taslakları göremez; yönetici için kesinleşmiş olması.) */
+const published = ym => !!(data.schedules[ym] && data.schedules[ym].status === 'final');
+/* Ayın çizelgesi var mı (taslak ya da kesin)? Personel taslak üzerinden de takas önerebilir. */
+const hasSched = ym => !!data.schedules[ym];
+const isDraft = ym => !!(data.schedules[ym] && data.schedules[ym].status !== 'final');
+const finalScheds = () => Object.fromEntries(Object.entries(data.schedules).filter(([, s]) => s.status === 'final'));
+/* Personel için taslak uyarısı: çizelgenin üstünde, gözden kaçmayacak şekilde. */
+function draftBanner(ym) {
+  if (isAdmin() || !isDraft(ym)) return '';
+  const s = data.schedules[ym];
+  return '<div class="draft-banner" role="alert"><span class="db-ic">' + ic('alert') + '</span><div><b>TASLAK · Bu çizelge henüz kesinleşmedi</b>' +
+    '<p>Nöbetler değişebilir; kesin plan olarak kullanmayın. Kesinleşince bildirim alırsınız.' + (s.updatedAt ? ' Son güncelleme: ' + new Date(s.updatedAt).toLocaleDateString('tr-TR') + '.' : '') + '</p>' +
+    '<p class="db-act">Taslağa göre talepte bulunabilirsiniz: bir güne dokunup <b>müsait olmadığınız günleri</b> bildirin, <b>izin talebi</b> ya da kendi nöbetiniz için <b>takas</b> önerin.</p></div></div>';
+}
+const openForAvail = ym => !published(ym) && monthRange(ym)[1] >= today;
+const dayShort = dt => +dt.slice(8) + ' ' + E.MONTHS[+dt.slice(5, 7) - 1].slice(0, 3);
+
+/* Personel: ay için durum kartı (Çizelge sayfasında, yayınlanmamış aylarda). */
+function availCard(ym) {
+  const mine = availReqs(ym, me.personId);
+  const n = k => mine.filter(r => r.status === k).length;
+  const stats = [['pending', 'bekliyor'], ['approved', 'kabul edildi'], ['rejected', 'kabul edilmedi']].filter(([k]) => n(k)).map(([k, l]) => '<span class="av-stat ' + k + '"><b>' + n(k) + '</b> ' + l + '</span>').join('');
+  return '<section class="avail-card"><div class="avc-head"><span class="avc-ic">' + ic('cal') + '</span><b>' + E.monthLabel(ym) + '<small>' + (isDraft(ym) ? 'taslak · kesinleşmedi' : 'henüz yayınlanmadı') + '</small></b></div>' +
+    '<p class="avc-txt">' + (isDraft(ym) ? 'Taslağa bakıp nöbet tutamayacağınız günleri bildirin. Yönetici kesinleştirmeden önce değerlendirir.' : 'Nöbet tutamayacağınız günleri şimdiden bildirin. Yönetici çizelgeyi hazırlarken değerlendirir.') + '</p>' + (stats ? '<div class="av-stats">' + stats + '</div>' : '') +
+    '<button class="btn primary" data-act="avail-open" data-ym="' + ym + '">' + ic('edit') + (mine.length ? 'Günlerimi düzenle' : 'Günleri işaretle') + '</button></section>';
+}
+
+/* Personel: ay takviminde gün seçerek istek gönderme / bekleyen isteği geri çekme. */
+function availModal(ym) {
+  if (!me.personId) return;
+  const c = cfg(), D = E.daysIn(ym), lead = (E.weekdayOf(E.dateOf(ym, 0)) + 6) % 7;
+  const mine = availReqs(ym, me.personId), byDate = {};
+  mine.forEach(r => { for (let d = r.from; d <= r.to; d = E.addDays(d, 1)) byDate[d] = r; });
+  const add = new Set(), drop = new Set(), locked = !openForAvail(ym);
+  const cell = d => {
+    const dt = E.dateOf(ym, d), r = byDate[dt], hol = E.holidayOn(c, dt), we = [0, 6].includes(E.weekdayOf(dt));
+    let st = r ? r.status : availLeaveOn(me.personId, dt) ? 'approved' : '';
+    if (add.has(dt)) st = 'sel'; if (r && drop.has(r.id)) st = 'drop';
+    const past = dt < today, dis = locked || past || st === 'approved' || st === 'rejected';
+    const tip = { pending: 'İstek gönderildi · yönetici yanıtı bekleniyor', approved: 'Kabul edildi · bu gün nöbet yazılmaz', rejected: 'Kabul edilmedi', sel: 'Gönderilecek', drop: 'Geri çekilecek' }[st] || (past ? 'Geçmiş gün' : 'Müsait değilim olarak işaretle');
+    return '<button type="button" class="avd ' + (st || '') + (we || hol ? ' we' : '') + (past ? ' past' : '') + '" data-date="' + dt + '"' + (dis ? ' disabled' : '') + ' title="' + esc(tip) + '" aria-pressed="' + (['sel', 'pending'].includes(st)) + '"><span>' + (d + 1) + '</span>' +
+      (st === 'approved' ? ic('check') : st === 'rejected' ? ic('x') : st === 'pending' || st === 'sel' ? '<i></i>' : '') + '</button>';
+  };
+  const grid = () => '<div class="avg-head">' + ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'].map(w => '<span>' + w + '</span>').join('') + '</div><div class="avg">' +
+    '<span></span>'.repeat(lead) + Array.from({ length: D }, (_, d) => cell(d)).join('') + '</div>';
+  const legend = '<div class="av-legend"><span><i class="lg sel"></i>Seçili</span><span><i class="lg pending"></i>Bekliyor</span><span><i class="lg approved"></i>Kabul edildi</span><span><i class="lg rejected"></i>Kabul edilmedi</span></div>';
+  const sum = () => {
+    const parts = [];
+    if (add.size) parts.push('<b>' + add.size + ' gün</b> gönderilecek');
+    if (drop.size) parts.push('<b>' + drop.size + ' istek</b> geri çekilecek');
+    return parts.length ? parts.join(' · ') : '<span class="muted">Günlere dokunarak seçin. Bekleyen bir isteğe dokunursanız geri çekilir.</span>';
+  };
+  modal({
+    title: 'Müsait olmadığım günler', wide: true,
+    body: '<div class="avail-modal"><div class="av-top"><div><b class="av-month">' + E.monthLabel(ym) + '</b><p class="muted">' + (locked ? 'Bu ayın çizelgesi yayınlandı; değişiklik için izin talebi oluşturun.' : 'Nöbet tutamayacağınız günleri seçin. Bu bir izin talebi değildir; yönetici çizelgeyi hazırlarken isteğinizi kabul edebilir ya da etmeyebilir.') + '</p></div>' +
+      '<div class="seg"><button class="icon-btn" data-m="-1" aria-label="Önceki ay"' + (ym <= today.slice(0, 7) ? ' disabled' : '') + '>' + ic('left') + '</button><button class="icon-btn" data-m="1" aria-label="Sonraki ay">' + ic('right') + '</button></div></div>' +
+      '<div id="av-grid">' + grid() + '</div>' + legend +
+      (locked ? '' : field('Açıklama (isteğe bağlı)', '<input name="note" id="av-note" maxlength="200" placeholder="Ör. Ailevi nedenlerle şehir dışındayım">')) + '</div>',
+    foot: '<span class="av-sum" id="av-sum">' + sum() + '</span><button class="btn ghost" data-close>Kapat</button>' + (locked ? '' : '<button class="btn primary" data-save disabled>Gönder</button>'),
+    onMount(el, close) {
+      const refresh = () => { $('#av-grid', el).innerHTML = grid(); $('#av-sum', el).innerHTML = sum(); const s = $('[data-save]', el); if (s) s.disabled = !add.size && !drop.size; };
+      $('#av-grid', el).addEventListener('click', e => {
+        const b = e.target.closest('.avd'); if (!b || b.disabled) return;
+        const dt = b.dataset.date, r = byDate[dt];
+        if (r && r.status === 'pending') { drop.has(r.id) ? drop.delete(r.id) : drop.add(r.id); }
+        else if (!r) { add.has(dt) ? add.delete(dt) : add.add(dt); }
+        refresh();
+      });
+      $$('[data-m]', el).forEach(b => { b.onclick = () => { close(); availModal(E.addMonths(ym, +b.dataset.m)); }; });
+      const save = $('[data-save]', el);
+      if (save) save.onclick = async () => {
+        const note = ($('#av-note', el).value || '').trim(), type = availTypeId();
+        const list = [...add].sort().map(dt => ({ personId: me.personId, requester: me.displayName, type, kind: 'avail', from: dt, to: dt, note }));
+        try {
+          await run(async () => { if (list.length) await store.createRequests(list); if (drop.size) await store.deleteRequests([...drop]); },
+            list.length ? 'İsteğiniz yöneticiye iletildi' : 'İstek geri çekildi');
+          close();
+        } catch (err) { /* bildirildi */ }
+      };
+    }
+  });
+}
+
+/* Yönetici: ayın müsaitlik istekleri kişi kişi; gün bazında ya da toplu kabul / ret. */
 function monthRequestsModal() {
-  const from = E.dateOf(ui.ym, 0), to = E.dateOf(ui.ym, E.daysIn(ui.ym) - 1);
-  const reqs = (data.requests || []).filter(r => r.from <= to && r.to >= from);
-  const leaves = (cfg().leaves || []).filter(l => l.from <= to && l.to >= from);
-  modal({ title: E.monthLabel(ui.ym) + ' · Talepler ve günler', wide: true,
-    body: '<p class="muted">Talepler ve onaylı günler çizelge silinse de korunur. Onaylanan günleri aşağıdaki Düzenle düğmesinden değiştirebilirsiniz.</p><div class="leave-list">' + (reqs.map(r => reqRow(r, isAdmin())).join('') || '<p>Bu ay talep yok.</p>') + '</div>' +
-      '<h3>Onaylı günler / izinler</h3>' + leaves.map(l => '<p>' + pname(E.person(cfg(), l.personId)) + ' · ' + esc(E.leaveType(cfg(), l.type).name) + ' · ' + E.fmtDate(l.from) + ' – ' + E.fmtDate(l.to) + (isAdmin() ? ' <button class="btn sm" data-act="leave-edit" data-id="' + l.id + '">Düzenle</button><button class="btn sm" data-act="leave-del" data-id="' + l.id + '">Sil</button>' : '') + '</p>').join(''),
-    foot: '<button class="btn" data-close>Kapat</button>' });
+  const ym = ui.ym;
+  const body = () => {
+    const c = cfg(), [from, to] = monthRange(ym), sched = data.schedules[ym];
+    const av = availReqs(ym).sort((a, b) => a.from.localeCompare(b.from));
+    const others = (data.requests || []).filter(r => !isAvail(r) && r.from <= to && r.to >= from);
+    const leaves = (c.leaves || []).filter(l => l.from <= to && l.to >= from);
+    const pend = av.filter(r => r.status === 'pending');
+    const byP = {}; av.forEach(r => (byP[r.personId] = byP[r.personId] || []).push(r));
+    const duty = r => sched && (c.posts || []).some(p => E.dayList(sched, p.id, +r.from.slice(8) - 1).includes(r.personId));
+    let h = '<p class="muted">Personelin “müsait değilim” istekleri. Kabul edilen günlere nöbet yazılmaz; kabul edilmeyenler dağıtımı etkilemez. Çizelge oluşturmadan önce bekleyen istekleri yanıtlayın.</p>';
+    if (isAdmin() && pend.length) h += '<div class="av-bulk"><span><b>' + pend.length + '</b> istek bekliyor</span><button class="btn sm primary" data-act="avail-accept" data-ids="' + pend.map(r => r.id).join(',') + '">' + ic('check') + 'Tümünü kabul et</button></div>';
+    h += Object.keys(byP).length ? '<div class="av-people">' + Object.entries(byP).map(([pid, rs]) => {
+      const p = E.person(c, pid), pp = rs.filter(r => r.status === 'pending'), done = rs.filter(r => r.status !== 'pending');
+      return '<div class="av-person" style="--c:' + colorOf(pid) + '"><div class="avp-head">' + pname(p) + '<span class="muted small">' + rs.length + ' gün</span>' +
+        (isAdmin() && (pp.length > 1 || done.length > 1) ? '<span class="avp-act">' +
+          (pp.length > 1 ? '<button class="btn sm" data-act="avail-accept" data-ids="' + pp.map(r => r.id).join(',') + '">Hepsini kabul et</button><button class="btn sm ghost" data-act="avail-reject" data-ids="' + pp.map(r => r.id).join(',') + '">Hepsini reddet</button>' : '') +
+          (done.length > 1 ? '<button class="btn sm ghost" data-act="avail-revoke" data-ids="' + done.map(r => r.id).join(',') + '">Yanıtlananları iptal et</button>' : '') + '</span>' : '') + '</div>' +
+        (rs.some(r => r.note) ? '<p class="avp-note">' + [...new Set(rs.map(r => r.note).filter(Boolean))].map(n => '“' + esc(n) + '”').join(' ') + '</p>' : '') +
+        '<div class="avp-days">' + rs.map(r => '<span class="avp-day ' + r.status + '" title="' + esc(E.fmtDateLong(r.from) + (duty(r) ? ' · taslakta bu gün nöbeti var' : '')) + '"><b>' + dayShort(r.from) + '</b><small>' + E.WEEKDAYS[E.weekdayOf(r.from)].slice(0, 3) + (duty(r) ? ' · nöbet' : '') + '</small>' +
+          (r.status === 'pending' && isAdmin() ? '<span class="avp-btns"><button class="mini ok" data-act="avail-accept" data-ids="' + r.id + '" aria-label="Kabul et" title="Kabul et">' + ic('check') + '</button><button class="mini no" data-act="avail-reject" data-ids="' + r.id + '" aria-label="Reddet" title="Reddet">' + ic('x') + '</button></span>' :
+            '<em>' + (r.status === 'approved' ? 'Kabul' : r.status === 'rejected' ? 'Red' : 'Bekliyor') + '</em>' +
+            (r.status !== 'pending' && isAdmin() ? '<button class="mini no" data-act="avail-revoke" data-ids="' + r.id + '" aria-label="İptal et ve sil" title="İptal et ve sil">' + ic('x') + '</button>' : '')) + '</span>').join('') + '</div></div>';
+    }).join('') + '</div>' : '<p class="empty-note">Bu ay için müsaitlik isteği yok.</p>';
+    if (others.length) h += '<h3>İzin talepleri</h3><div class="leave-list">' + others.map(r => reqRow(r, isAdmin())).join('') + '</div>';
+    if (leaves.length) h += '<h3>Onaylı günler / izinler</h3>' + leaves.sort((a, b) => a.from.localeCompare(b.from)).map(l => '<p>' + pname(E.person(c, l.personId)) + ' · ' + (E.leaveType(c, l.type).unavailable ? '<b>' + esc(E.leaveType(c, l.type).name) + '</b> (müsaitlik)' : esc(E.leaveType(c, l.type).name)) + ' · ' + E.fmtDate(l.from) + (E.isHourly(l) ? ' · ' + spanTxt(l) : ' – ' + E.fmtDate(l.to)) + (isAdmin() ? ' <button class="btn sm" data-act="leave-edit" data-id="' + l.id + '">Düzenle</button><button class="btn sm" data-act="leave-del" data-id="' + l.id + '">Sil</button>' : '') + '</p>').join('');
+    return h;
+  };
+  modal({ title: E.monthLabel(ym) + ' · Müsaitlik istekleri', wide: true, body: '<div id="mr-body">' + body() + '</div>', foot: '<button class="btn" data-close>Kapat</button>',
+    onMount(el) { ui.liveModal = () => { if (!el.isConnected) { ui.liveModal = null; return; } $('#mr-body', el).innerHTML = body(); }; } });
+}
+/* Toplu kabul: her gün için "çalışamaz" kaydı. Taslak çizelgede o gün nöbeti olanlar yerine atama
+   gerektirdiğinden tek tek onay penceresine yönlendirilir. */
+async function acceptAvail(ids) {
+  const c = cfg(), rs = ids.map(id => (data.requests || []).find(r => r.id === id)).filter(r => r && r.status === 'pending');
+  const onDuty = r => { const s = data.schedules[r.from.slice(0, 7)]; return s && (c.posts || []).some(p => E.dayList(s, p.id, +r.from.slice(8) - 1).includes(r.personId)); };
+  const direct = rs.filter(r => !onDuty(r)), withDuty = rs.filter(onDuty);
+  if (direct.length) {
+    const next = clone(c), type = availTypeId();
+    next.leaves = next.leaves || [];
+    if (!(next.leaveTypes || []).some(t => t.id === type)) (next.leaveTypes = next.leaveTypes || []).unshift({ id: type, name: 'Bu günlerde çalışamam', unavailable: true, compensate: false, color: '#687ca5' });
+    direct.forEach(r => { if (!availLeaveOn(r.personId, r.from)) next.leaves.push({ id: uid(), personId: r.personId, type: E.leaveType(c, r.type).unavailable ? r.type : type, from: r.from, to: r.to, note: r.note || '', requestId: r.id }); });
+    try { await run(() => store.resolveRequests(direct.map(r => r.id), next, { status: 'approved', decidedBy: me.displayName, decidedAt: Date.now() }), direct.length + ' istek kabul edildi'); } catch (e) { return; }
+  }
+  if (withDuty.length) {
+    if (withDuty.length > 1 || direct.length) toast(withDuty.length + ' gün için taslak çizelgede nöbet var; bunları yerine kişi seçerek tek tek kabul edin.', 'warn');
+    else approveRequest(withDuty[0].id);
+  }
+}
+async function rejectAvail(ids) {
+  const rs = ids.map(id => (data.requests || []).find(r => r.id === id)).filter(r => r && r.status === 'pending');
+  if (!rs.length) return;
+  try { await run(() => store.resolveRequests(rs.map(r => r.id), null, { status: 'rejected', decidedBy: me.displayName, decidedAt: Date.now() }), rs.length > 1 ? rs.length + ' istek reddedildi' : 'İstek reddedildi'); } catch (e) { /* bildirildi */ }
+}
+/* Yanlışlıkla yanıtlanan müsaitlik isteklerini iptal et: istek kaydı ve kabulde oluşan "çalışamaz" kaydı birlikte silinir.
+   Bağlı kayıt requestId ile bulunur; eski kayıtlarda aynı kişi ve aynı güne ait "çalışamaz" kaydı kullanılır. */
+const availLinked = (c, rs) => l => !E.isHourly(l) && rs.some(r => l.personId === r.personId &&
+  (l.requestId === r.id || (!l.requestId && E.leaveType(c, l.type).unavailable && l.from === r.from && l.to === r.to)));
+async function revokeAvail(ids) {
+  if (!isAdmin()) return;
+  const c = cfg(), rs = ids.map(id => (data.requests || []).find(r => r.id === id)).filter(r => r && r.status !== 'pending');
+  if (!rs.length) return;
+  const linked = (c.leaves || []).filter(availLinked(c, rs));
+  const p = E.person(c, rs[0].personId), days = rs.map(r => dayShort(r.from)).join(', ');
+  const duty = linked.some(l => data.schedules[l.from.slice(0, 7)]);
+  if (!(await confirmBox(rs.length > 1 ? rs.length + ' istek iptal edilsin mi?' : 'İstek iptal edilsin mi?',
+    '<b>' + esc(E.fullName(p)) + '</b> · ' + days +
+    '<p>İstek kaydı silinir' + (linked.length ? ' ve kabulde oluşan <b>“çalışamaz”</b> kaydı kaldırılır; bu günlere yeniden nöbet yazılabilir' : '') + '. Personel isterse günü yeniden bildirebilir.</p>' +
+    (duty ? '<p class="muted">Kabul sırasında çizelgede yapılan yerine atamalar olduğu gibi kalır; gerekirse çizelgeden düzeltin.</p>' : ''), 'İptal et ve sil', true))) return;
+  const next = linked.length ? clone(c) : null;
+  if (next) next.leaves = next.leaves.filter(l => !linked.some(x => x.id === l.id));
+  try { await run(() => store.revokeRequests(rs.map(r => r.id), next), rs.length > 1 ? rs.length + ' istek iptal edildi' : 'İstek iptal edildi'); } catch (e) { /* bildirildi */ }
+}
+
+/* ================= Personel bakiye kartları ================= */
+function myBalanceCards(pid, full) {
+  const c = cfg(), p = E.person(c, pid), y = +today.slice(0, 4);
+  if (!p) return '';
+  const L = E.overtimeLedger(c, data.schedules, pid, callouts());
+  const right = +p.annualLeave || 0, used = E.annualUsed(c, pid, y), left = right - used;
+  const pct = right ? Math.max(0, Math.min(100, used / right * 100)) : 0;
+  let h = '<section class="bal-cards">';
+  if (L) {
+    const neg = L.balance < 0;
+    h += '<article class="bal-hero' + (neg ? ' neg' : '') + '"><span class="bh-label">' + ic('scale') + 'Fazla mesai bakiyeniz</span>' +
+      '<b class="bh-num">' + num(L.balance, 1) + '<small>saat</small></b>' +
+      '<span class="bh-sub">' + (L.balance > 0 ? '24 saat = 1 gün (nöbet) = 3 iş günü' : neg ? 'Bakiye eksiye düşmüş' : 'Henüz birikmiş bakiye yok') + '</span>' +
+      '<div class="bh-split"><span><small>Hakedilen Fazla Çalışma Gün Sayısı</small><b>' + (neg ? '−' : '') + wdEq(L.balance) + '</b></span></div>' +
+      '<div class="bh-split"><span><small>Biriken Saat</small><b>' + num(L.earned, 1) + ' sa</b></span><span><small>Kullanılan Saat</small><b>' + num(L.used, 1) + ' sa</b></span></div>' +
+      (full ? '' : '<a class="bh-link" href="#/denge">Neden arttı, neden azaldı? Hareketleri gör ' + ic('right') + '</a>') + '</article>';
+  }
+  h += '<article class="bal-card"><span class="bc-label">' + ic('leave') + 'Yıllık izin · ' + y + '</span>' +
+    (right ? '<b class="bc-num">' + left + '<small> / ' + right + ' gün kaldı</small></b><div class="bc-bar" role="img" aria-label="' + used + ' gün kullanıldı"><i style="width:' + pct + '%"></i></div><span class="bc-sub">' + used + ' gün kullanıldı</span>'
+      : '<b class="bc-num">' + used + '<small> gün kullanıldı</small></b><span class="bc-sub">Yıllık izin hakkınız henüz girilmemiş.</span>') + '</article>';
+  h += '</section>';
+  if (!full || !L) return h;
+  /* Ay ay döküm ve hareketler */
+  const months = L.months.slice().reverse();
+  const maxH = Math.max(1, ...months.map(m => Math.max(m.hours + (m.deputy || 0), m.target)));
+  h += '<section class="panel"><h2>Aylık mesai</h2>' + (months.length ? '<div class="bal-months">' + months.map(m =>
+    '<div class="bm-row"><span class="bm-m">' + E.monthLabel(m.ym) + '</span><span class="bm-bar"><i style="width:' + ((m.hours + (m.deputy || 0)) / maxH * 100) + '%"></i><em style="left:' + (m.target / maxH * 100) + '%" title="Hedef ' + Math.round(m.target) + ' sa"></em></span>' +
+    '<span class="bm-val" title="Yasal çalışma süresi: iş günü × 8 saat">' + m.shifts + ' nöbet' + (m.deputy ? ' + ' + num(m.deputy) + ' sa vekalet' : '') + ' · ' + (m.hours + (m.deputy || 0)) + ' / ' + num(m.target, 1) + ' sa</span><span class="bm-diff ' + (m.diff >= 0 ? 'pos' : 'neg') + '">' + (m.diff >= 0 ? '+' : '') + num(m.diff, 1) + '</span></div>').join('') + '</div>' +
+    '<p class="note">Çubuk tutulan nöbet saatini, ince çizgi o ayın yasal çalışma süresini (iş günü × 8 saat) gösterir. Çizelge ' + E.monthlyHoursOf(c) + ' saat üzerinden hazırlanır; ay kesinleşip yönetici bakiyeye aktardığında yasal sürenin üstü bakiyenize eklenir, altı bakiyenizden düşer. Acil çağrı saatleri ayrıca eklenir.</p>' : '<p class="muted">Henüz bakiyeye aktarılmış ay yok.</p>') + '</section>';
+  const moves = L.manual.map(a => ({ at: a.at || 0, label: adjNote(a), tag: 'Yönetici açıklaması', when: adjWhen(a), h: +a.hours || 0 }))
+    .concat(L.months.flatMap(m => {
+      // Ayın çalışma farkı ile o ay kullanılan fazla mesai izni ayrı satırlarda gösterilir.
+      const at = Date.parse(E.addMonths(m.ym, 1) + '-01') - 1, work = m.diff + (m.otHours || 0), out = [];
+      if (Math.abs(work) > 1e-9) out.push({ at, label: E.monthLabel(m.ym) + ' mesaisi', tag: 'Aylık mesai', when: m.shifts + ' nöbet' + (m.deputy ? ' + ' + num(m.deputy) + ' sa vekalet' : '') + ' = ' + num(m.hours + (m.deputy || 0)) + ' sa; yasal süre ' + num(m.target, 1) + ' sa', h: work });
+      if (m.otHours) out.push({ at: at - 1, label: E.monthLabel(m.ym) + ' fazla mesai izni', tag: 'İzin', when: (m.otText || '') + ' · ' + num(m.otHours, 1) + ' saat bakiyeden düştü', h: -m.otHours });
+      return out;
+    }))
+    .concat(L.calls.map(x => ({ at: Date.parse(x.start.slice(0, 10)) || 0, label: 'Acil çağrı' + (x.note ? ' · ' + x.note : ''), tag: 'Acil çağrı', when: calloutSpan(x), h: x.hours })))
+    .concat(L.uses.map(u => ({ at: Date.parse(u.leave.from) || 0, label: E.leaveType(c, u.leave.type).name + (E.isHourly(u.leave) ? ' · nöbet içinde saatlik' : u.days ? ' · ' + u.days + ' nöbet' : E.isOvertimeRange(u.leave) ? ' · ' + E.leaveCalendarDays(u.leave) + ' gün × 8' : ''), tag: 'İzin', when: E.fmtDate(u.leave.from), h: -u.hours })))
+    .sort((a, b) => b.at - a.at);
+  h += '<section class="panel"><h2>Hareketler</h2>' + (moves.length ? pagedList('bal-moves', 8, moves.map(m => '<div class="mv' + (m.tag === 'Yönetici açıklaması' ? ' mv-adj' : '') + '"><span class="mv-dot ' + (m.h >= 0 ? 'pos' : 'neg') + '">' + ic(m.tag === 'İzin' ? 'leave' : m.h >= 0 ? 'tup' : 'tdn') + '</span><span class="mv-t"><b>' + esc(m.label) + '</b><small>' + (m.tag ? '<em class="mv-tag">' + esc(m.tag) + '</em>' : '') + esc(m.when) + '</small></span><span class="mv-h ' + (m.h >= 0 ? 'pos' : 'neg') + '"><b>' + (m.h >= 0 ? '+' : '−') + num(Math.abs(m.h), 1) + ' sa</b><small>' + wdEq(m.h) + '</small></span></div>')) + '<p class="note">Bakiyenizin neden arttığını ya da azaldığını burada görürsünüz: aylık mesai farkı, acil çağrılar, kullanılan izinler ve yöneticinin açıklamalı düzeltmeleri.</p>' : '<p class="muted">Henüz hareket yok.</p>') + '</section>';
+  h += calloutsPanel(E.personCallouts(callouts(), pid), false);
+  return h;
 }
 const WD3 = ['PAZ', 'PZT', 'SAL', 'ÇAR', 'PER', 'CUM', 'CMT'];
 function avatarHtml(p, cls = '') {
@@ -395,11 +631,13 @@ function renderCal(ym, sched, errDays) {
     const lead1 = assign.filter(a => !a.postIndex), rest = assign.filter(a => a.postIndex);
     const pinned = sched && posts.some(pst => E.isPinned(sched, pst.id, d));
     const excludedNames = isAdmin() ? (c.people || []).filter(p => E.dateRuleOn(c, p.id, x.date, 'cannot')).map(p => E.fullName(p)) : [];
-    const cls = ['cal-day', x.wd === 0 || x.wd === 6 ? 'we' : '', x.hol ? 'hol' : '', x.date === today ? 'today' : '', x.date < today ? 'past' : '', errDays[d] ? 'err' : '', x.hit ? 'hit' : '', sched && !lead1.length ? 'empty' : '', !sched ? 'none' : ''].join(' ').replace(/\s+/g, ' ').trim();
+    const cls = ['cal-day', ui.rangePick ? 'picking' : '', ui.rangePick && ui.rangePick.from === x.date ? 'range-from' : '', E.deputyAt(c, x.date) ? 'dep' : '', x.wd === 0 || x.wd === 6 ? 'we' : '', x.hol ? 'hol' : '', x.date === today ? 'today' : '', x.date < today ? 'past' : '', errDays[d] ? 'err' : '', x.hit ? 'hit' : '', sched && !lead1.length ? 'empty' : '', !sched ? 'none' : ''].join(' ').replace(/\s+/g, ' ').trim();
     h += '<button class="' + cls + '" data-act="cell" data-d="' + d + '" aria-label="' + esc(E.fmtDateLong(x.date)) + '">' +
       '<span class="cal-top"><span class="cal-num">' + (d + 1) + '</span><span class="cal-wd-m">' + WD3[x.wd] + '</span><span class="cal-flags">' +
       (x.date === today ? '<em class="cal-today">Bugün</em>' : '') + (errDays[d] ? '<span class="cal-err" title="Kural ihlali">' + ic('alert') + '</span>' : '') + (pinned ? '<span class="cal-pin" title="Elle sabitlendi">' + ic('pin') + '</span>' : '') + '</span></span>' +
       (x.hol ? '<span class="cal-hol" title="' + esc(x.hol.name) + '">' + esc(x.hol.name) + '</span>' : '') +
+      (E.deputyAt(c, x.date) ? '<span class="cal-dep" title="Vekalet: ' + esc(E.fullName(E.person(c, E.deputyAt(c, x.date).personId))) + ' (08:00–17:00)">' + ic('shield') + '<span>Vekil: ' + esc((E.person(c, E.deputyAt(c, x.date).personId) || {}).name || '?') + '</span></span>' : '') +
+      (ui.rangePick && ui.rangePick.from === x.date ? '<span class="cal-dep pick">' + ic('shield') + '<span>Başlangıç</span></span>' : '') +
       (excludedNames.length ? '<span class="cal-away" title="Nöbet tutamaz: ' + esc(excludedNames.join(', ')) + '">' + ic('rule') + '<span>Tutamaz: ' + esc(excludedNames.join(', ')) + '</span></span>' : '') +
       '<span class="cal-body">' + (lead1.length ? lead1.map(({ id }) => {
         const p = E.person(c, id);
@@ -426,7 +664,7 @@ function renderList(ym, sched, errDays) {
       '<span class="dl2-date"><b>' + (d + 1) + '</b><small>' + E.WEEKDAYS[x.wd] + '</small></span>' +
       '<span class="dl2-main">' + (ids.length ? ids.map(id => { const p = E.person(c, id); return '<span class="c2-person">' + avatarHtml(p, 'sm') + '<b>' + esc(E.fullName(p)) + '</b>' + (p && p.code ? '<code>' + esc(p.code) + '</code>' : '') + '</span>'; }).join('') : sched ? '<span class="c2-empty">Boş</span>' : '<span class="faint">—</span>') + '</span>' +
       '<span class="dl2-side">' + ex.map(({ id, pst }) => { const p = E.person(c, id); return '<span class="c2-extra" style="--e:' + colorOf(id) + '"><i></i>' + (E.postLabel(pst) ? '<small>' + esc(E.postLabel(pst)) + '</small>' : '') + '<b>' + esc(p ? p.name : '?') + ' <strong>' + esc(p ? trUpper(p.surname) : '') + '</strong></b></span>'; }).join('') +
-      (x.hol ? '<em>' + esc(x.hol.name) + '</em>' : '') + requestBadges(x.date) +
+      (x.hol ? '<em>' + esc(x.hol.name) + '</em>' : '') + (E.deputyAt(c, x.date) ? '<em class="dep-em">Vekil: ' + esc(E.fullName(E.person(c, E.deputyAt(c, x.date).personId))) + '</em>' : '') + requestBadges(x.date) +
       (errDays[d] ? '<span class="err-dot">' + ic('alert') + '</span>' : '') + '</span></button>';
   }
   return h + '</div>';
@@ -467,11 +705,24 @@ function hoursTable(ym) {
   const rows = E.monthHours(c, sched, ym).filter(r => r.target > 0 || r.shifts);
   if (!rows.length) return '';
   const extra = Object.values(sched.extra || {}).reduce((a, l) => a + l.length, 0);
-  return '<h3>Aylık mesai</h3><div class="tbl-wrap"><table class="tbl compact"><thead><tr><th>Personel</th><th>Nöbet</th><th>Saat</th><th title="İzin ve nöbet payı düşülmüş hedef">Hedef</th><th>Durum</th></tr></thead><tbody>' +
-    rows.map(r => { const diff = r.hours - r.target; return '<tr><td>' + pname(r.person) + '</td><td class="n">' + r.shifts + '</td><td class="n strong">' + r.hours + '</td><td class="n">' + Math.round(r.target) + '</td><td class="n">' +
-      (r.target <= 0 ? '<span class="faint">–</span>' : diff < 0 ? '<span class="bal minus">' + Math.round(diff) + ' sa</span>' : '<span class="bal plus">tamam' + (diff > 0 ? ' +' + Math.round(diff) : '') + '</span>') + '</td></tr>'; }).join('') +
-    '</tbody></table></div><p class="note">Hedef ayda ' + H + ' saat; izinli iş günleri mesaiden sayılır (gün başına ' + num(8) + ' saat düşülür).' + (extra ? ' Hedefi doldurmak için bu ay <b>' + extra + ' ek gün</b> açıldı; ek günler normal nöbet gibi sayılır.' : '') +
-    ' Hedefin üstündeki saatler çizelge kesinleşince kişinin <a href="#/izinler">fazla mesai bakiyesine</a> yazılır ve izin olarak kullanılabilir.</p>';
+  const W = E.monthWorkdays(c, ym), final = sched.status === 'final', transferred = (c.overtimeAdjustments || []).some(a => a.source === 'month' && a.month === ym);
+  const sign = v => (v > 0 ? '+' : v < 0 ? '−' : '') + num(Math.abs(Math.round(v * 10) / 10)) + ' sa';
+  return '<h3>Aylık mesai</h3>' +
+    '<div class="hrs-sum"><span><b>' + num(W.days) + '</b> iş günü</span><span><b>' + num(W.hours) + '</b> saat yasal çalışma süresi</span><span><b>' + H + '</b> saat çizelge hedefi</span>' +
+    (W.hours !== H ? '<span class="' + (W.hours > H ? 'neg' : 'pos') + '">Fark <b>' + sign(H - W.hours) + '</b></span>' : '') + '</div>' +
+    '<div class="tbl-wrap"><table class="tbl compact"><thead><tr><th>Personel</th><th>Nöbet</th><th>Saat</th>' +
+    '<th title="Çizelgenin dağıtım hedefi (izin ve nöbet payı düşülmüş)">Çizelge hedefi</th>' +
+    '<th title="İş günü × 8 saat; izinli iş günleri düşülür">Yasal süre</th>' +
+    '<th title="Tutulan saat − yasal süre. Kesinleşen ay Fazla mesai sayfasından bakiyeye aktarılır.">Bakiyeye</th></tr></thead><tbody>' +
+    rows.map(r => {
+      const req = E.requiredHours(c, r.person, ym), diff = r.hours - req, short = r.target > 0 && r.hours < r.target;
+      return '<tr><td>' + pname(r.person) + '</td><td class="n">' + r.shifts + '</td><td class="n strong">' + r.hours + (r.deputy ? ' <small class="muted" title="Vekalet saatleri dahil">(' + num(r.deputy) + ' vekalet)</small>' : '') + '</td>' +
+        '<td class="n">' + Math.round(r.target) + (short ? ' <small class="bal minus" title="Çizelge hedefinin altında">' + sign(r.hours - r.target) + '</small>' : '') + '</td>' +
+        '<td class="n"' + (req !== W.hours ? ' title="' + num(W.days) + ' iş gününden ' + num((W.hours - req) / 8) + ' gün düşüldü (izin ya da ay içinde başlama / ayrılma)"' : '') + '>' + num(req) + (req !== W.hours ? ' <small class="muted">(' + num(req / 8) + ' gün × 8)</small>' : '') + '</td>' +
+        '<td class="n">' + (req <= 0 && !r.hours ? '<span class="faint">–</span>' : '<span class="ot-diff ' + (diff < 0 ? 'neg' : 'pos') + '">' + sign(diff) + '</span>') + '</td></tr>';
+    }).join('') +
+    '</tbody></table></div><p class="note">Çizelge ayda ' + H + ' saat (' + Math.round(H / (+c.settings.shiftHours || 24)) + ' nöbet) üzerinden hazırlanır. Fazla mesai bakiyesi ise yasal çalışma süresine göre hesaplanır: iş günü × 8 saat' + (W.hours !== H ? ' (bu ay ' + num(W.days) + ' × 8 = ' + num(W.hours) + ' saat; ' + H + ' saat tutan personelin bakiyesine ' + sign(H - W.hours) + ' yazılır)' : '') + '. İzinli iş günleri yasal süreden düşülür; vekalet edilen her iş günü +8 saat sayılır.' + (extra ? ' Hedefi doldurmak için bu ay <b>' + extra + ' ek gün</b> açıldı; ek günler normal nöbet gibi sayılır.' : '') +
+    ' <b>Bakiyeye</b> sütunu ' + (transferred ? 'bu ay için <a href="#/denge">Fazla mesai</a> sayfasından bakiyeye aktarıldı' + (isAdmin() && E.monthSettlement(c, data.schedules, ym).stale ? '; çizelge aktarımdan sonra değişti, güncel hali için oradan <b>yeniden aktarın</b>.' : '.') : final ? 'kendiliğinden yazılmaz; <a href="#/denge">Fazla mesai</a> sayfasından “Ayları bakiyeye aktar” ile çizelgenin son hali bakiyeye aktarılır.' : 'çizelge kesinleşince <a href="#/denge">Fazla mesai</a> sayfasından bakiyeye aktarılır.') + ' Acil çağrı saatleri ayrıca eklenir.</p>';
 }
 function summaryTables(ym) { return hoursTable(ym); }
 function legacySummaryTables(ym) {
@@ -535,6 +786,7 @@ function cellModal(d) {
   const dayIssues = sched ? E.validate(c, data.schedules, ym).filter(i => i.day === d) : [];
   let body = '<p class="lead">' + E.fmtDateLong(date) + ' 08:00 → ' + E.fmtDate(E.addDays(date, 1)) + ' 08:00 <span class="chip">' + catLabel + '</span></p>' +
     (hol ? '<p class="hol-line">' + esc(hol.name) + '</p>' : '') +
+    (E.deputyAt(c, date) ? '<p class="cap-note">' + ic('shield') + '<span>Vekalet: <b>' + esc(E.fullName(E.person(c, E.deputyAt(c, date).personId))) + '</b> şube müdürü yerine 08:00–17:00 görevde (' + depSpan(E.deputyAt(c, date)) + ').</span></p>' : '') +
     (away.length ? '<p class="muted">İzinli: ' + away.map(p => esc(E.fullName(p)) + ' (' + esc(E.leaveType(c, E.leaveOn(c, p.id, date).type).name) + ')').join(', ') + '</p>' : '') +
     (dayIssues.length ? '<ul class="issue-list">' + dayIssues.map(i => '<li class="' + i.level + '">' + esc(i.msg) + '</li>').join('') + '</ul>' : '');
 
@@ -544,22 +796,47 @@ function cellModal(d) {
       return '<div class="ro-post">' + (E.postLabel(pst) || !pi ? '<h3>' + esc(pst.name) + '</h3>' : '') + (ids.length ? ids.map(id => { const p = E.person(c, id); return '<div class="ro-person">' + pname(p) + (p && p.phone ? ' <a href="tel:' + esc(p.phone) + '">' + esc(p.phone) + '</a>' : '') + '</div>'; }).join('') : '<p class="muted">—</p>') + '</div>';
     }).join('');
     if (isAdmin() && !sched) body += '<p class="muted">Elle düzenleme için önce bu ayın çizelgesini oluşturun.</p>';
-    /* Personel: bu gün için izin talebi (bugün ve sonrası). */
+    /* Personel: bu gün için izin talebi (bugün ve sonrası); geçmiş ve bugün için acil çağrı kaydı. */
     const canReq = !isAdmin() && me.personId && date >= today;
+    const canCall = !isAdmin() && me.personId && date <= today;
+    const callBtn = canCall ? '<button class="btn" data-callout>' + ic('alert') + 'Acil çağrı</button>' : '';
+    const dayCalls = canCall ? E.personCallouts(callouts(), me.personId).filter(x => x.start.slice(0, 10) === date) : [];
+    if (dayCalls.length) body += '<p class="cap-note">' + ic('alert') + '<span>Bu gün için acil çağrı kaydınız: ' + dayCalls.map(x => calloutSpan(x) + ' (' + hrsTxt(E.calloutHours(x)) + ')').join(', ') + '</span></p>';
+    const bindCall = (el, close) => { const b = $('[data-callout]', el); if (b) b.onclick = () => { close(); calloutModal(date); }; };
     let foot = '';
     if (canReq) {
       const mine = sched && cpPosts().some(pst => E.dayList(sched, pst.id, d).includes(me.personId));
       const pend = (data.requests || []).find(r => r.personId === me.personId && r.status === 'pending' && r.from <= date && date <= r.to);
       const onLeave = E.leaveOn(c, me.personId, date);
       if (mine) body += '<p class="cap-note ok">' + ic('cal') + '<span>Bu gün nöbetiniz var. İzin talebiniz onaylanırsa yönetici yerinize birini yazar.</span></p>';
-      if (pend) body += '<p class="muted">Bu tarihi kapsayan bir talebiniz yöneticinin onayını bekliyor (' + E.fmtDate(pend.from) + ' – ' + E.fmtDate(pend.to) + ').</p>';
-      else if (onLeave) body += '<p class="muted">Bu gün zaten izinlisiniz.</p>';
-      else foot = '<button class="btn ghost" data-close>Kapat</button><button class="btn primary" data-req>' + ic('leave') + 'Bu gün için izin talebi</button>';
+      const availOpen = openForAvail(ym), rejected = (data.requests || []).find(r => r.personId === me.personId && isAvail(r) && r.status === 'rejected' && r.from <= date && date <= r.to);
+      if (pend && isAvail(pend)) body += '<p class="cap-note">' + ic('cal') + '<span>Bu gün için “müsait değilim” isteğiniz yöneticinin yanıtını bekliyor.</span></p>';
+      else if (pend) body += '<p class="muted">Bu tarihi kapsayan bir talebiniz yöneticinin onayını bekliyor (' + E.fmtDate(pend.from) + ' – ' + E.fmtDate(pend.to) + ').</p>';
+      else if (onLeave) body += '<p class="muted">' + (E.leaveType(c, onLeave.type).unavailable ? 'Bu gün müsait olmadığınız kabul edildi; nöbet yazılmaz.' : 'Bu gün zaten izinlisiniz.') + '</p>';
+      else if (rejected) body += '<p class="muted">Bu gün için müsait değilim isteğiniz kabul edilmedi.</p>';
+      if (availOpen) {
+        /* Yayınlanmamış ay: izin talebi değil, müsaitlik isteği. */
+        foot = '<button class="btn ghost" data-req>' + ic('leave') + 'İzin talebi</button><button class="btn" data-avail-all>Birden çok gün seç</button>' +
+          (pend && isAvail(pend) ? '<button class="btn danger" data-avail-drop>İsteği geri çek</button>' : !pend && !onLeave && !rejected ? '<button class="btn primary" data-avail-one>' + ic('x') + 'Bu gün müsait değilim</button>' : '');
+      } else if (!pend && !onLeave) foot = '<button class="btn ghost" data-close>Kapat</button><button class="btn primary" data-req>' + ic('leave') + 'Bu gün için izin talebi</button>';
+      if (!availOpen && pend) foot = '';
+      if (mine && hasSched(ym) && !swapOpenFor(date)) foot = '<button class="btn" data-swap>' + ic('swap') + 'Takas öner</button>' + foot;
+      else if (mine && swapOpenFor(date)) body += '<p class="cap-note">' + ic('swap') + '<span>Bu nöbet için açık bir takas öneriniz var.</span></p>';
+      foot = callBtn + foot;
+      modal({
+        title: (d + 1) + ' ' + E.MONTHS[E.ymParts(ym).m - 1], body, foot,
+        onMount(el, close) {
+          bindCall(el, close);
+          const b = $('[data-req]', el); if (b) b.onclick = () => { close(); reqModal(date); };
+          const sw = $('[data-swap]', el); if (sw) sw.onclick = () => { close(); swapModal(date); };
+          const all = $('[data-avail-all]', el); if (all) all.onclick = () => { close(); availModal(ym); };
+          const one = $('[data-avail-one]', el); if (one) one.onclick = async () => { try { await run(() => store.createRequests([{ personId: me.personId, requester: me.displayName, type: availTypeId(), kind: 'avail', from: date, to: date, note: '' }]), 'İsteğiniz yöneticiye iletildi'); close(); } catch (e) { /* */ } };
+          const drop = $('[data-avail-drop]', el); if (drop) drop.onclick = async () => { try { await run(() => store.deleteRequests([pend.id]), 'İstek geri çekildi'); close(); } catch (e) { /* */ } };
+        }
+      });
+      return;
     }
-    modal({
-      title: (d + 1) + ' ' + E.MONTHS[E.ymParts(ym).m - 1], body, foot,
-      onMount(el, close) { const b = $('[data-req]', el); if (b) b.onclick = () => { close(); reqModal(date); }; }
-    });
+    modal({ title: (d + 1) + ' ' + E.MONTHS[E.ymParts(ym).m - 1], body, foot: callBtn ? '<button class="btn ghost" data-close>Kapat</button>' + callBtn : foot, onMount: bindCall });
     return;
   }
 
@@ -665,7 +942,7 @@ function download(blob, name) {
 function viewLeaves() {
   const c = cfg(), y = ui.year;
   const own = !isAdmin();
-  const leaves = (c.leaves || []).filter(l => l.to >= y + '-01-01' && l.from <= y + '-12-31' && (own ? l.personId === me.personId : (!ui.leavePerson || l.personId === ui.leavePerson)))
+  const leaves = (c.leaves || []).filter(l => l.to >= y + '-01-01' && l.from <= y + '-12-31' && (own ? l.personId === me.personId && !E.leaveType(c, l.type).unavailable : (!ui.leavePerson || l.personId === ui.leavePerson)))
     .sort((a, b) => b.from.localeCompare(a.from));
   const people = own ? (c.people || []).filter(p => p.id === me.personId) : (c.people || []).filter(p => p.active !== false || (c.leaves || []).some(l => l.personId === p.id));
   let h = '<section class="page-head"><div><h1>' + (own ? 'İzinlerim' : 'İzinler') + ' <span>' + y + '</span></h1><p class="muted">' + (own ? 'İzin talebinizi buradan iletin; yönetici onayladığında izniniz çizelgeye işlenir ve o günlere nöbet yazılmaz.' : 'Yıllık izin, rapor ve diğer izinler. İzinli günlere nöbet yazılmaz; telafi gerektiren izinler bakiyeye yansır.') + '</p></div>' +
@@ -673,18 +950,25 @@ function viewLeaves() {
     (isAdmin() ? '<button class="btn primary" data-act="leave-add">' + ic('plus') + 'İzin ekle</button>' : me.personId ? '<button class="btn primary" data-act="req-add">' + ic('plus') + 'İzin talebi oluştur</button>' : '') + '</div></section>';
   if (own && !me.personId) h += '<p class="empty-note">Hesabınız bir personel kaydına bağlı değil. İzin talebi oluşturabilmek için yöneticinizden hesabınızı bağlamasını isteyin.</p>';
   h += requestsPanel();
+  h += swapsPanel();
 
+  if (own) h += me.personId ? myBalanceCards(me.personId, false) : '';
+  else {
   h += '<section class="panel"><h2>Yıllık izin durumu</h2><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Personel</th><th>Hak (gün)</th><th>Kullanılan</th><th>Kalan</th>' +
     (c.leaveTypes || []).filter(t => !t.annual).map(t => '<th>' + esc(t.name) + '</th>').join('') + '</tr></thead><tbody>' +
     people.map(p => {
       const used = E.annualUsed(c, p.id, y), right = +p.annualLeave || 0;
       return '<tr><td>' + pname(p) + '</td><td class="n">' + (right || '–') + '</td><td class="n strong">' + used + '</td><td class="n">' + (right ? (right - used < 0 ? '<span class="bal minus">' + (right - used) + '</span>' : right - used) : '–') + '</td>' +
         (c.leaveTypes || []).filter(t => !t.annual).map(t => {
-          const n = (c.leaves || []).filter(l => l.personId === p.id && l.type === t.id).reduce((a, l) => a + E.leaveWorkdays(c, l, y + '-01-01', y + '-12-31'), 0);
-          return '<td class="n">' + (n || '<span class="faint">–</span>') + '</td>';
+          const own = (c.leaves || []).filter(l => l.personId === p.id && l.type === t.id && l.to >= y + '-01-01' && l.from <= y + '-12-31');
+          const n = own.reduce((a, l) => a + E.leaveDays(l, y + '-01-01', y + '-12-31'), 0), hrs = own.filter(E.isHourly).reduce((a, l) => a + +l.hours, 0);
+          const txt = [n ? n + '' : '', hrs ? num(hrs) + ' sa' : ''].filter(Boolean).join(' + ');
+          return '<td class="n">' + (txt || '<span class="faint">–</span>') + '</td>';
         }).join('') + '</tr>';
-    }).join('') + '</tbody></table></div><p class="note">Sayılar iş günüdür (hafta sonu ve resmi tatiller sayılmaz). Yıllık izin hakkı personel kartından değiştirilir.</p></section>';
+    }).join('') + '</tbody></table></div><p class="note">Sayılar gündür; izin aralığındaki her gün (hafta sonu ve tatiller dahil) sayılır. Saatlik izinler “sa” olarak gösterilir. Yıllık izin hakkı personel kartından değiştirilir.</p></section>';
   h += overtimePanel(people);
+  h += deputiesPanel();
+  }
 
   h += '<section class="panel"><div class="panel-head"><h2>' + (own ? 'Onaylanmış izinlerim' : 'İzin kayıtları') + '</h2>' + (own ? '' : '<select data-act="leave-filter" aria-label="Personel filtresi"><option value="">Tüm personel</option>' +
     people.map(p => '<option value="' + p.id + '"' + (ui.leavePerson === p.id ? ' selected' : '') + '>' + esc(E.fullName(p)) + '</option>').join('') + '</select>') + '</div>';
@@ -692,7 +976,7 @@ function viewLeaves() {
   else h += '<div class="leave-list">' + leaves.map(l => {
     const t = E.leaveType(c, l.type), p = E.person(c, l.personId);
     return '<div class="leave-row" style="--t:' + (t.color || '#888') + '"><div class="lr-main">' + pname(p) + '<span class="ltype">' + esc(t.name) + '</span>' + (t.compensate === false ? '<span class="chip">Telafi yok</span>' : '') + '</div>' +
-      '<div class="lr-dates">' + E.fmtDate(l.from) + ' – ' + E.fmtDate(l.to) + '<small>' + E.leaveCalendarDays(l) + ' takvim günü · ' + E.leaveWorkdays(c, l, l.from, l.to) + ' iş günü</small></div>' +
+      '<div class="lr-dates">' + spanDates(l) + '</div>' +
       (l.note ? '<div class="lr-note">' + esc(l.note) + '</div>' : '<div class="lr-note"></div>') +
       (isAdmin() ? '<div class="lr-act"><button class="icon-btn" data-act="leave-edit" data-id="' + l.id + '" aria-label="Düzenle">' + ic('edit') + '</button><button class="icon-btn danger-h" data-act="leave-del" data-id="' + l.id + '" aria-label="Sil">' + ic('trash') + '</button></div>' : '') + '</div>';
   }).join('') + '</div>';
@@ -700,41 +984,346 @@ function viewLeaves() {
 }
 
 /* ---- Fazla mesai bakiyesi ---- */
-const hrsTxt = x => num(x, 0) + ' sa';
+const hrsTxt = x => num(x, 1) + ' sa';
+const callouts = () => (data && data.callouts) || [];
+/* Acil çağrı aralığı metni: "26.12.2026 22:00 → 27.12.2026 08:00" */
+const calloutSpan = c => E.fmtDate(c.start.slice(0, 10)) + ' ' + c.start.slice(11) + ' → ' + (c.end.slice(0, 10) === c.start.slice(0, 10) ? '' : E.fmtDate(c.end.slice(0, 10)) + ' ') + c.end.slice(11);
+/* Acil çağrılmalar listesi (personelde kendi kayıtları; yönetici tüm personel). */
+function calloutsPanel(list, showName) {
+  const c = cfg(), sum = k => list.filter(x => E.calloutPay(x) === k).reduce((a, x) => a + E.calloutHours(x), 0);
+  let h = '<section class="panel callouts-panel"><h2>' + ic('alert') + 'Acil çağrılmalar</h2>';
+  if (!list.length) return h + '<p class="muted">' + (showName ? 'Henüz acil çağrı kaydı yok.' : 'Nöbet dışında çağrıldığınızda Çizelge\'de o güne dokunup <b>Acil çağrı</b> ile çalıştığınız saatleri kaydedin.') + '</p></section>';
+  const pending = list.filter(x => !E.calloutPay(x)).length;
+  // Karşılık: yönetici her kayıt için "Fazla mesai" (bakiyeye) ya da "Ücret" (bildirim formuna) seçer.
+  const payCell = x => {
+    const k = E.calloutPay(x);
+    if (isAdmin()) return '<span class="seg-tabs sm" role="group" aria-label="Karşılığı">' + Object.keys(E.CALLOUT_PAY).map(v => '<button type="button" class="' + (k === v ? 'on' : '') + '" data-act="callout-pay" data-id="' + esc(x.id) + '" data-pay="' + v + '" aria-pressed="' + (k === v) + '">' + E.CALLOUT_PAY[v] + '</button>').join('') + '</span>';
+    return k ? '<span class="pay-tag ' + k + '">' + E.CALLOUT_PAY[k] + '</span>' : '<span class="pay-tag wait">Karar bekliyor</span>';
+  };
+  h += (isAdmin() && pending ? '<p class="cap-note">' + ic('alert') + '<span><b>' + pending + '</b> acil çağrı için karar bekleniyor. Karar verilene kadar ne bakiyeye ne ücrete yazılır.</span></p>' : '') +
+    '<div class="tbl-wrap"><table class="tbl"><thead><tr>' + (showName ? '<th>Personel</th>' : '') + '<th>Çalışılan aralık</th><th>Süre</th><th>Açıklama</th><th title="Yönetici belirler: Fazla mesai bakiyeye eklenir, Ücret bildirim formuna girer">Karşılığı</th><th></th></tr></thead><tbody>' +
+    list.map(x => '<tr>' + (showName ? '<td>' + pname(E.person(c, x.personId)) + '</td>' : '') + '<td>' + calloutSpan(x) + '</td><td class="n">' + hrsTxt(E.calloutHours(x)) + '</td><td>' + esc(x.note || '') + '</td><td>' + payCell(x) + '</td>' +
+      '<td class="n">' + (isAdmin() || (x.uid === me.uid && !E.calloutPay(x)) ? '<button class="icon-btn" data-act="callout-del" data-id="' + esc(x.id) + '" title="Kaydı sil" aria-label="Acil çağrı kaydını sil">' + ic('trash') + '</button>' : '') + '</td></tr>').join('') +
+    '</tbody></table></div><p class="note">Fazla mesai: ' + hrsTxt(sum('izin')) + ' · Ücret: ' + hrsTxt(sum('ucret')) + (pending ? ' · Karar bekleyen: ' + pending + ' kayıt' : '') + '. Karşılığına yönetici karar verir: <b>Fazla mesai</b> seçilen saatler fazla mesai bakiyesine eklenir; <b>Ücret</b> seçilenler bakiyede görünmez, Belgeler → <b>Fazla çalışma / mesai bildirim formu</b>\'na eklenir. Acil çağrılar çizelgede görünmez.</p></section>';
+  return h;
+}
+/* Ücrete dönen acil çağrılar: ay ay, kişi kişi toplam saat (yönetici). */
+function calloutPayPanel() {
+  if (!isAdmin()) return '';
+  const c = cfg(), paid = callouts().filter(x => E.calloutValid(x) && E.calloutPay(x) === 'ucret');
+  let h = '<section class="panel"><h2>' + ic('alert') + 'Ücrete dönen acil çağrılar</h2>';
+  if (!paid.length) return h + '<p class="muted">Henüz “Ücret” olarak işaretlenmiş acil çağrı yok. Aşağıdaki Acil çağrılmalar listesinden karar verebilirsiniz.</p></section>';
+  const months = [...new Set(paid.map(x => x.start.slice(0, 7)))].sort().reverse();
+  h += '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Ay</th><th>Personel</th><th>Kayıt</th><th>Ücrete dönen saat</th></tr></thead><tbody>' +
+    months.map(m => {
+      const inM = paid.filter(x => x.start.slice(0, 7) === m), pids = [...new Set(inM.map(x => x.personId))];
+      return pids.map((pid, i) => { const mine = inM.filter(x => x.personId === pid);
+        return '<tr>' + (i ? '<td></td>' : '<td><b>' + E.monthLabel(m) + '</b></td>') + '<td>' + pname(E.person(c, pid)) + '</td><td class="n">' + mine.length + '</td><td class="n strong">' + hrsTxt(mine.reduce((a, x) => a + E.calloutHours(x), 0)) + '</td></tr>'; }).join('') +
+        '<tr class="sub-total"><td></td><td class="muted">' + E.monthLabel(m) + ' toplamı</td><td class="n">' + inM.length + '</td><td class="n strong">' + hrsTxt(inM.reduce((a, x) => a + E.calloutHours(x), 0)) + '</td></tr>';
+    }).join('') + '</tbody></table></div><p class="note">Bu saatler fazla mesai bakiyesine eklenmez. Her kişi için Belgeler → <b>Fazla çalışma / mesai bildirim formu</b> yalnızca bu kayıtlarla doldurulur.</p></section>';
+  return h;
+}
+/* Personel: nöbet dışı çağrıldığı aralığı kaydeder (onaysız). date: dokunulan gün. */
+function calloutModal(date) {
+  const mine = E.personCallouts(callouts(), me.personId).filter(x => x.start.slice(0, 10) === date);
+  modal({
+    title: 'Acil çağrı · ' + E.fmtDateLong(date),
+    body: '<p class="muted">Yönetici tarafından nöbet dışında çağrıldıysanız çalıştığınız saat aralığını girin. Kayıt çizelgede görünmez; <b>Bakiyem → Acil çağrılmalar</b>\'da listelenir. Karşılığına (fazla mesai bakiyesi ya da ücret) yönetici karar verir.</p>' +
+      (mine.length ? '<div class="det-list">' + mine.map(x => '<p>' + ic('check', 'inline') + ' ' + calloutSpan(x) + ' · <b>' + hrsTxt(E.calloutHours(x)) + '</b>' + (x.note ? ' · ' + esc(x.note) : '') + '</p>').join('') + '</div>' : '') +
+      '<form class="form" id="co-form"><div class="row2">' + field('Başlangıç saati · ' + E.fmtDate(date), '<input type="time" name="st" required value="22:00">') +
+      field('Bitiş saati', '<input type="time" name="et" required value="08:00">') + '</div>' +
+      field('Bitiş günü', '<input type="date" name="ed" required value="' + E.addDays(date, 1) + '" min="' + date + '" max="' + E.addDays(date, 2) + '">', 'Gece yarısını geçtiyse ertesi gün; saatlere göre kendiliğinden ayarlanır.') +
+      field('Açıklama', '<input name="note" maxlength="200" placeholder="İsteğe bağlı, ör. Yoğun yağış">') +
+      '<p class="cap-note" data-co-sum></p></form>',
+    foot: '<button class="btn ghost" data-close>Vazgeç</button><button class="btn primary" form="co-form">' + ic('check') + 'Kaydet</button>',
+    onMount(el, close) {
+      const f = $('#co-form', el), rec = () => ({ personId: me.personId, start: date + 'T' + f.elements.st.value, end: f.elements.ed.value + 'T' + f.elements.et.value, note: f.elements.note.value.trim() });
+      let auto = true;
+      const sync = e => {
+        if (e && e.target === f.elements.ed) auto = false;
+        if (auto && f.elements.st.value && f.elements.et.value) f.elements.ed.value = f.elements.et.value > f.elements.st.value ? date : E.addDays(date, 1);
+        const h = E.calloutHours(rec());
+        $('[data-co-sum]', el).innerHTML = ic('alert') + '<span>' + (h > 0 && h <= E.CALLOUT_MAX_HOURS ? calloutSpan(rec()) + ' · <b>' + hrsTxt(h) + '</b>' : 'Bitiş, başlangıçtan sonra olmalı (en fazla ' + E.CALLOUT_MAX_HOURS + ' saat).') + '</span>';
+      };
+      f.addEventListener('input', sync); sync();
+      f.onsubmit = async e => {
+        e.preventDefault();
+        const r = rec();
+        if (!E.calloutValid(r)) { toast('Bitiş, başlangıçtan sonra olmalı (en fazla ' + E.CALLOUT_MAX_HOURS + ' saat).', 'err'); return; }
+        if (E.personCallouts(callouts(), me.personId).some(x => x.start < r.end && r.start < x.end)) { toast('Bu aralık daha önce kaydettiğiniz bir acil çağrıyla çakışıyor.', 'err'); return; }
+        if (!r.note) delete r.note;
+        try { await run(() => store.createCallout({ ...r, hours: E.calloutHours(r) }), 'Acil çağrı kaydedildi · ' + hrsTxt(E.calloutHours(r))); close(); } catch (err) { /* bildirildi */ }
+      };
+    }
+  });
+}
+/* İzin süresi: saatlik izinde saat, diğerlerinde gün (hafta sonu ve tatiller dahil). */
+const spanTxt = l => E.isHourly(l) ? num(+l.hours) + ' saat' : E.leaveCalendarDays(l) + ' gün';
+const spanDates = l => E.fmtDate(l.from) + (E.isHourly(l) ? '' : ' – ' + E.fmtDate(l.to)) + '<small>' + spanTxt(l) + (E.isHourly(l) ? ' · nöbet içinde saatlik' : '') + '</small>';
+/* İzin formlarında "Süre" seçimi: gün aralığı ya da nöbet günü içinde saatlik izin.
+   Saatlik izin yalnızca "Fazla mesaiden düşer" işaretli türlerle verilir ve bakiyeden saat olarak düşer. */
+const otTypeIds = () => (cfg().leaveTypes || []).filter(t => t.overtime).map(t => t.id);
+function spanFields(l) {
+  if (!otTypeIds().length) return '';
+  const h = E.isHourly(l);
+  return '<div class="row2">' + field('Süre', '<select name="span"><option value="day"' + (h ? '' : ' selected') + '>Gün (tarih aralığı)</option><option value="hour"' + (h ? ' selected' : '') + '>Saatlik (nöbet günü içinde)</option></select>') +
+    field('Kaç saat?', '<input type="number" name="hours" min="0.5" max="24" step="0.5" value="' + (h ? +l.hours : 3) + '">') + '</div>';
+}
+function bindSpan(f) {
+  const span = f.elements.span;
+  if (!span) return () => false;
+  const sync = () => {
+    const hour = span.value === 'hour', ids = otTypeIds(), type = f.elements.type;
+    f.elements.hours.closest('.field').style.display = hour ? '' : 'none';
+    f.elements.to.closest('.field').style.display = hour ? 'none' : '';
+    f.elements.from.closest('.field').firstChild.textContent = hour ? 'Nöbet günü' : 'Başlangıç';
+    [...type.options].forEach(o => { o.disabled = hour && !ids.includes(o.value); });
+    if (hour && !ids.includes(type.value)) type.value = ids[0];
+    if (hour) f.elements.to.value = f.elements.from.value;
+  };
+  span.addEventListener('change', sync); f.elements.from.addEventListener('input', sync); sync();
+  return () => span.value === 'hour';
+}
 /* Fazla mesai izni girilirken: kalan bakiye ve bu iznin düşeceği saat (düzenlenen izin hariç tutulur). */
 function overtimeUseNote(pid, x, editingId) {
-  const c = cfg(), L = E.overtimeLedger(c, data.schedules, pid);
+  const c = cfg(), L = E.overtimeLedger(c, data.schedules, pid, callouts());
   if (!L) return '';
   const prev = editingId ? L.uses.filter(u => u.leave.id === editingId).reduce((a, u) => a + u.hours, 0) : 0;
-  const left = L.balance + prev, cost = E.overtimeRelease(c, data.schedules, { ...x, personId: pid }).debitHours;
-  return 'Fazla mesai bakiyesi ' + hrsTxt(left) + '; bu izin ' + hrsTxt(cost) + ' düşer, kalan ' + hrsTxt(left - cost) + '.' + (left - cost < 0 ? ' Bakiye yetmiyor.' : '');
+  const left = L.balance + prev, cost = E.isHourly(x) ? +x.hours : E.overtimeRelease(c, data.schedules, { ...x, personId: pid }).debitHours;
+  return 'Fazla mesai bakiyesi ' + hrsTxt(left) + ' (' + wdEq(left) + '); bu izin ' + hrsTxt(cost) + ' (' + wdEq(cost) + ') düşer, kalan ' + hrsTxt(left - cost) + ' (' + (left - cost < 0 ? '−' : '') + wdEq(left - cost) + ').' + (left - cost < 0 ? ' Bakiye yetmiyor.' : '');
 }
 function overtimePanel(people) {
   const c = cfg(), H = E.monthlyHoursOf(c);
   if (!H || !people.length) return '';
   const otTypes = (c.leaveTypes || []).filter(t => t.overtime);
-  const rows = people.map(p => ({ p, L: E.overtimeLedger(c, data.schedules, p.id) })).filter(x => x.L);
+  const rows = people.map(p => ({ p, L: E.overtimeLedger(c, data.schedules, p.id, callouts()) })).filter(x => x.L);
   let h = '<section class="panel"><h2>Fazla mesai bakiyesi</h2>';
-  if (!rows.length) return h + '<p class="muted">Henüz kesinleşmiş çizelge yok. Bakiye, kesinleşen aylardan hesaplanır.</p></section>';
-  h += '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Personel</th><th title="Kesinleşmiş aylarda tutulan saat − aylık hedef">Biriken</th><th title="Fazla mesai izni olarak kullanılan">Kullanılan</th><th>Kalan</th><th title="Kalan saatin iş günü karşılığı">Kalan izin</th></tr></thead><tbody>' +
+  if (!rows.length) return h + '<p class="muted">Henüz bakiye yok. Bakiye, kesinleşip bakiyeye aktarılan aylardan hesaplanır.</p></section>';
+  h += '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Personel</th><th title="Bakiyeye aktarılan aylarda tutulan saat − yasal çalışma süresi (iş günü × 8) + acil çağrılar">Biriken Saat</th><th title="Biriken içindeki acil çağrı saatleri">Acil çağrı</th><th title="Fazla mesai izni olarak kullanılan">Kullanılan Saat</th><th>Kalan Saat</th><th title="Kanunda her 8 saat 1 iş günü sayılır: 24 saat = 3 iş günü">Hakedilen Fazla Çalışma Gün Sayısı</th></tr></thead><tbody>' +
     rows.map(({ p, L }) => {
-      const tip = L.months.map(m => E.monthLabel(m.ym) + ': ' + m.hours + ' / ' + Math.round(m.target) + ' sa (' + (m.diff >= 0 ? '+' : '') + Math.round(m.diff) + ')').join('\n');
-      return '<tr><td>' + pname(p) + (isAdmin() ? '<button class="icon-btn adj-btn" data-act="ot-edit" data-pid="' + p.id + '" title="Bakiye gir" aria-label="' + esc(E.fullName(p)) + ' için bakiye gir">' + ic('plus') + '</button>' : '') + '</td><td class="n" title="' + esc(tip) + '">' + bal(L.earned) + '</td><td class="n">' + (L.used ? hrsTxt(L.used) + ' <small class="muted">(' + L.uses.reduce((a, u) => a + u.days, 0) + ' gün)</small>' : '<span class="faint">–</span>') + '</td>' +
-        '<td class="n strong">' + (L.balance < 0 ? '<span class="bal minus">' + hrsTxt(L.balance) + '</span>' : hrsTxt(L.balance)) + '</td><td class="n">' + (L.balance > 0 ? num(L.balance / L.dayHours) + ' gün' : '<span class="faint">–</span>') + '</td></tr>';
+      const tip = L.months.map(m => E.monthLabel(m.ym) + ': ' + (m.hours + (m.deputy || 0)) + (m.deputy ? ' (vekalet ' + num(m.deputy) + ')' : '') + ' / ' + num(m.target, 1) + ' sa (' + (m.diff >= 0 ? '+' : '') + num(m.diff, 1) + ')').join('\n') + (L.callHours ? '\nAcil çağrı: +' + num(L.callHours, 1) + ' sa' : '');
+      return '<tr><td>' + pname(p) + (isAdmin() ? '<button class="icon-btn adj-btn" data-act="ot-edit" data-pid="' + p.id + '" title="Bakiye gir" aria-label="' + esc(E.fullName(p)) + ' için bakiye gir">' + ic('plus') + '</button>' : '') + '</td><td class="n" title="' + esc(tip) + '">' + bal(L.earned) + '</td><td class="n">' + (L.callHours ? hrsTxt(L.callHours) : '<span class="faint">–</span>') + '</td><td class="n">' + (L.used ? hrsTxt(L.used) + ' <small class="muted">(' + (L.uses.some(u => u.days) ? L.uses.reduce((a, u) => a + u.days, 0) + ' nöbet · ' : '') + wdEq(L.used) + ')</small>' : '<span class="faint">–</span>') + '</td>' +
+        '<td class="n strong">' + (L.balance < 0 ? '<span class="bal minus">' + hrsTxt(L.balance) + '</span>' : hrsTxt(L.balance)) + '</td><td class="n strong wd">' + (L.balance ? (L.balance < 0 ? '−' : '') + wdEq(L.balance) : '<span class="faint">–</span>') + '</td></tr>';
     }).join('') + '</tbody></table></div>' +
-    '<p class="note">Yönetici, isimlerin yanındaki + ikonuyla bakiye girebilir. Her nöbetlik fazla mesai izni 24 saat bakiyeden düşer.</p></section>';
+    '<p class="note">Yönetici, isimlerin yanındaki + ikonuyla bakiye girebilir. 24 saat 1 gün (bir nöbet) eder; kanunda her 8 saat 1 iş günü sayıldığından 24 saat 3 iş günü izne karşılık gelir. Bir nöbetlik fazla mesai izni bakiyeden 24 saat, yani 3 iş günü düşer; nöbet içindeki saatlik izinlerde onaylanan saat kadar düşer.</p></section>';
   return h;
 }
+/* ---- Kesinleşen ayları bakiyeye aktarma ----
+   Aylar bakiyeye kendiliğinden yazılmaz: kesinleşen her ay burada listelenir ve yönetici çizelgenin o anki son
+   haliyle aktarır. Ay içinde zaruri bir değişiklik olursa "Yeniden aktar" ile güncel hali yazılır ya da "Geri al"
+   ile kaldırılır. Kayıtlar açıklamalıdır; personel de nedenini Bakiyem → Hareketler'de görür. */
+function monthTransferPanel() {
+  if (!isAdmin()) return '';
+  const c = cfg(), start = E.hoursStartOf(c);
+  const doneYm = new Set((c.overtimeAdjustments || []).filter(a => a.source === 'month').map(a => a.month));
+  const months = Object.keys(data.schedules).filter(m => data.schedules[m] && (data.schedules[m].status === 'final' || doneYm.has(m))).sort().reverse();
+  if (!months.length) return '';
+  return '<section class="panel"><h2>' + ic('cal') + 'Ayları bakiyeye aktar</h2>' +
+    '<p class="muted">Kesinleşen her ay buraya gelir. Ayın farkı (tutulan saat − yasal süre) siz aktarana kadar bakiyeye yazılmaz; aktarırken çizelgenin <b>son hali</b> kullanılır. Ay içinde zaruri bir değişiklik olursa önce çizelgeye işleyin, sonra <b>Yeniden aktar</b> ya da <b>Geri al</b> deyin. ' + E.monthLabel(start) + ' öncesindeki aylarda o ay kullanılan fazla mesai izinleri de farktan düşülür. Her kişiye açıklamalı bir kayıt eklenir; personel de nedenini görür.</p>' +
+    '<div class="mt-list">' + months.map(m => {
+      const st = E.monthSettlement(c, data.schedules, m), n = st.done.length, last = n ? st.done[st.done.length - 1] : null;
+      const info = n ? 'Aktarıldı · ' + esc(last.by || '') + (last.at ? ' · ' + new Date(last.at).toLocaleDateString('tr-TR') : '') + (st.stale ? ' · <span class="err-text">çizelge aktarımdan sonra değişti</span>' : '') + (st.final ? '' : ' · <span class="err-text">çizelge artık taslak</span>')
+        : 'Kesinleşmiş · henüz aktarılmadı';
+      return '<div class="mt-row"><span class="mt-m"><b>' + E.monthLabel(m) + '</b><small>' + info + '</small></span>' +
+        (n ? '<span class="mt-state ok">' + ic('check') + 'Aktarıldı</span>' +
+          (st.stale && st.final ? '<button class="btn sm primary" data-act="ot-month" data-ym="' + m + '">Yeniden aktar</button>' : '<button class="btn sm ghost" data-act="ot-month" data-ym="' + m + '">Görüntüle</button>') +
+          '<button class="btn sm ghost danger-h" data-act="ot-month-undo" data-ym="' + m + '">Geri al</button>'
+          : '<button class="btn sm primary" data-act="ot-month" data-ym="' + m + '">Önizle ve aktar</button>') + '</div>';
+    }).join('') + '</div></section>';
+}
+function monthTransferModal(ym) {
+  const c = cfg(), st = E.monthSettlement(c, data.schedules, ym);
+  if (!st) return;
+  const done = st.done.length > 0, redo = done && st.stale, view = done && !redo, rows = st.rows;
+  const sg = v => (v > 0 ? '+' : v < 0 ? '−' : '') + num(Math.abs(v), 1) + ' sa';
+  const prevOf = pid => st.done.filter(a => a.personId === pid).reduce((n, a) => n + (+a.hours || 0), 0);
+  // Şimdiki bakiye; yeniden aktarımda bu ayın eski kaydı çıkarılıp yenisi eklenir.
+  const now = r => { const L = E.overtimeLedger(c, data.schedules, r.person.id, callouts()); return L ? L.balance : 0; };
+  const lead = view ? '<p class="lead">' + st.label + ' farkı bakiyelere aktarıldı. Kayıtlar aşağıda; çizelge sonradan değişirse burada <b>Yeniden aktar</b> çıkar.</p>'
+    : redo ? '<p class="lead">' + st.label + ' çizelgesi aktarımdan sonra değişti. Eski kayıtlar kaldırılıp çizelgenin <b>son hali</b> aktarılacak: ' + num(st.workdays.days) + ' iş günü × 8 = <b>' + num(st.workdays.hours) + ' saat</b> yasal süre.</p>'
+    : '<p class="lead">' + st.label + ': ' + num(st.workdays.days) + ' iş günü × 8 = <b>' + num(st.workdays.hours) + ' saat</b> yasal çalışma süresi. Aşağıdaki farklar çizelgenin son haliyle kişilerin <b>mevcut bakiyesine</b> eklenecek ya da düşülecek.</p>';
+  const cols = 5 + (redo ? 1 : 0) + (view ? 0 : 1);
+  const body = lead + (st.final || view ? '' : '<p class="err-text">' + st.label + ' çizelgesi kesinleşmemiş. Aktarmadan önce Çizelge sayfasından kesinleştirin.</p>') +
+    '<div class="tbl-wrap"><table class="tbl compact"><thead><tr><th>Personel</th><th>Nöbet</th><th>Saat</th><th>Yasal süre</th><th>Bakiyeye</th>' + (redo ? '<th>Önce aktarılan</th>' : '') + (view ? '' : '<th>Şimdiki → yeni bakiye</th>') + '</tr></thead><tbody>' +
+    rows.map(r => {
+      const cur = now(r), prev = redo ? prevOf(r.person.id) : 0;
+      return '<tr><td>' + pname(r.person) + '</td><td class="n">' + r.shifts + '</td><td class="n">' + num(r.shiftHours + r.deputy) + (r.deputy ? ' <small class="muted">(' + num(r.deputy) + ' vekalet)</small>' : '') + '</td><td class="n">' + num(r.required) + (r.required !== st.workdays.hours ? ' <small class="muted">(' + num(r.required / 8) + ' gün)</small>' : '') + '</td>' +
+        '<td class="n"><span class="ot-diff ' + (r.hours < 0 ? 'neg' : 'pos') + '">' + (r.hours ? sg(r.hours) : '0') + '</span>' + (r.otHours ? '<small class="muted" title="O ay kullanılan fazla mesai izni"> (izin ' + sg(-r.otHours) + ')</small>' : '') + '</td>' +
+        (redo ? '<td class="n">' + (Math.abs(prev - r.hours) > 1e-6 ? '<s class="muted">' + sg(prev) + '</s>' : '<span class="faint">aynı</span>') + '</td>' : '') +
+        (view ? '' : '<td class="n">' + num(cur, 1) + ' → <b>' + num(cur - prev + r.hours, 1) + '</b> sa</td>') + '</tr>' +
+        '<tr class="mt-note"><td colspan="' + cols + '">' + ic('edit') + '<span>' + esc(sentenceCase(r.note)) + '</span></td></tr>';
+    }).join('') + '</tbody></table></div>' +
+    (view ? '' : '<p class="note">Açıklamalar kişilerin bakiye hareketlerinde görünür. Yanlış aktarırsanız <b>Geri al</b> ile bu ayın kayıtları birlikte kaldırılır. Acil çağrılar zaten bakiyede sayıldığı için buraya eklenmez.</p>');
+  modal({ title: st.label + ' · Bakiyeye aktar', wide: true, body,
+    foot: '<button class="btn ghost" data-close>' + (view ? 'Kapat' : 'Vazgeç') + '</button>' + (view ? '' : '<button class="btn primary" data-ok' + (st.final ? '' : ' disabled') + '>' + ic('check') + (redo ? 'Son haliyle yeniden aktar' : 'Bakiyelere aktar') + '</button>'),
+    onMount(el, close) {
+      const ok = $('[data-ok]', el);
+      if (!ok) return;
+      ok.onclick = async () => {
+        try {
+          await saveCfg(cc => {
+            const fresh = E.monthSettlement(cc, data.schedules, ym);
+            if (!fresh || !fresh.final) { const er = new Error(st.label + ' çizelgesi kesinleşmemiş.'); er.local = true; throw er; }
+            if (fresh.done.length && !redo) { const er = new Error(st.label + ' zaten aktarılmış.'); er.local = true; throw er; }
+            const at = Date.now();
+            cc.overtimeAdjustments = (cc.overtimeAdjustments || []).filter(a => !(a.source === 'month' && a.month === ym))
+              .concat(E.settlementRecords(fresh, { by: me.displayName, at }).map(a => ({ id: uid(), ...a, note: sentenceCase(a.note) })));
+          }, st.label + (redo ? ' son haliyle yeniden aktarıldı' : ' farkı bakiyelere aktarıldı'));
+          close();
+        } catch (err) { if (err && err.local) toast(err.message, 'err'); }
+      };
+    }
+  });
+}
+/* Saat ya da gün girişi: "72", "72 saat", "+3 gün", "3g", "-1,5 gün". Gün = bir nöbet (24 saat).
+   Birim yazılmamışsa seçilen birim kullanılır. Döner: saat ya da null. */
+function parseOtAmount(text, unit, dayH) {
+  const m = /^\s*([+-]?)\s*(\d+(?:[.,]\d+)?)\s*(saat|sa|s|h|gün|gun|g|d)?\s*$/i.exec(String(text || '').toLocaleLowerCase('tr'));
+  if (!m) return null;
+  const n = parseFloat(m[2].replace(',', '.')) * (m[1] === '-' ? -1 : 1);
+  const u = m[3] ? (/^(gün|gun|g|d)$/.test(m[3]) ? 'day' : 'hour') : unit;
+  return { hours: u === 'day' ? n * dayH : n, signed: !!m[1] };
+}
+/* Saat karşılıkları: 24 saat = 1 gün (bir nöbet); kanunda her 8 saat = 1 iş günü.
+   Ör. 24 saatlik bakiye 1 nöbetlik ya da 3 iş günü izin eder; 1 nöbet izni 3 iş günü düşer. */
+const IS_GUNU = 8;
+const wdEq = h => num(Math.abs(+h || 0) / IS_GUNU, 2) + ' gün';
+/* Sayfalı liste: satırlar bir kez yazılır, sayfa düğmeleri yalnızca görünürlüğü değiştirir. */
+function pagedList(cls, size, rows) {
+  const pages = Math.ceil(rows.length / size);
+  const body = rows.map((r, i) => i < size ? r : r.replace(/^<(\w+)/, '<$1 hidden')).join('');
+  if (pages <= 1) return '<div class="' + cls + '">' + body + '</div>';
+  return '<div class="pager-box" data-size="' + size + '" data-page="0"><div class="' + cls + '">' + body + '</div>' +
+    '<nav class="pager" aria-label="Sayfalar"><button type="button" class="btn sm ghost" data-pg="-1" disabled aria-label="Önceki sayfa">' + ic('left') + '</button>' +
+    '<span class="pg-txt">1 / ' + pages + ' <small class="muted">· ' + rows.length + ' kayıt</small></span>' +
+    '<button type="button" class="btn sm ghost" data-pg="1" aria-label="Sonraki sayfa">' + ic('right') + '</button></nav></div>';
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('.pager [data-pg]');
+  if (!b) return;
+  const box = b.closest('.pager-box'), size = +box.dataset.size, items = [...box.firstElementChild.children], pages = Math.ceil(items.length / size);
+  const pg = Math.max(0, Math.min(pages - 1, +box.dataset.page + +b.dataset.pg));
+  box.dataset.page = pg;
+  items.forEach((x, i) => { x.hidden = Math.floor(i / size) !== pg; });
+  $('[data-pg="-1"]', box).disabled = pg === 0; $('[data-pg="1"]', box).disabled = pg === pages - 1;
+  $('.pg-txt', box).innerHTML = (pg + 1) + ' / ' + pages + ' <small class="muted">· ' + items.length + ' kayıt</small>';
+});
+/* Elle girilen bakiye düzeltmeleri. Eski kayıtlarda id olmayabilir; o zaman içerikten anahtar üretilir. */
+/* Açıklama yazım kuralı: cümle başı büyük, gerisi küçük (Türkçe); virgül ve noktadan sonra bir boşluk,
+   noktalama öncesinde boşluk yok; nokta / ünlem / soru işaretinden sonra gelen harf büyük.
+   Rakamlar arasındaki virgül ve nokta (1,5 · 26.11.2026) olduğu gibi kalır. Harf ya da rakam içermeyen metin boş sayılır. */
+function sentenceCase(text) {
+  let t = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!/[\p{L}\d]/u.test(t)) return '';
+  const digitsAround = (all, i) => /\d/.test(all[i - 1] || '') && /\d/.test(all[i + 1] || '');
+  t = t.toLocaleLowerCase('tr')
+    .replace(/\s+([,.;:!?])/g, '$1')
+    .replace(/[,;:](?=\S)/g, (m, i, all) => digitsAround(all, i) ? m : m + ' ')
+    .replace(/[.!?](?=[^\s.!?)\]"'])/g, (m, i, all) => digitsAround(all, i) ? m : m + ' ')
+    .replace(/^[,.;:!?\s]+/, '')
+    .replace(/\s+/g, ' ').trim();
+  const up = c => c.toLocaleUpperCase('tr');
+  /* Cümlenin ilk karakteri (açılış parantezi / tırnak hariç) harfse büyütülür; rakamla başlıyorsa dokunulmaz. */
+  t = t.replace(/^([("'[]*)(\p{L})/u, (m, a, b) => a + up(b));
+  return t.replace(/([.!?]\s+)([("'[]*)(\p{L})/gu, (m, a, b, c) => a + b + up(c));
+}
+const adjNote = a => sentenceCase(a && a.note) || 'Bakiye düzeltmesi';
+const adjKey = a => a.id || ('k' + (a.at || 0) + '|' + (a.note || '') + '|' + a.hours);
+const adjAmt = (h, dayH) => ((+h || 0) >= 0 ? '+' : '−') + num(Math.abs(+h || 0), 1) + ' sa · ' + wdEq(h);
+const adjWhen = a => [a.at ? new Date(a.at).toLocaleDateString('tr-TR') : '', a.by || '', a.editedAt ? 'düzenlendi ' + new Date(a.editedAt).toLocaleDateString('tr-TR') : ''].filter(Boolean).join(' · ');
+/* Açıklama alanının altında, kaydedilince nasıl görüneceğini gösterir. */
+function notePreview(f) {
+  const out = $('[data-note-prev]', f), base = out.innerHTML;
+  const upd = () => { const raw = f.elements.note.value, t = sentenceCase(raw); out.innerHTML = t && t !== raw.trim() ? 'Şöyle kaydedilecek: <b>' + esc(t) + '</b>' : base; };
+  f.elements.note.addEventListener('input', upd); upd();
+}
+function adjListHtml(list, dayH, admin) {
+  return pagedList('adj-list', 5, list.slice().sort((a, b) => (b.at || 0) - (a.at || 0)).map(a => {
+    const k = esc(adjKey(a)), pos = (+a.hours || 0) >= 0;
+    return '<div class="adj-row ' + (pos ? 'pos' : 'neg') + '"><span class="adj-dot">' + ic(pos ? 'tup' : 'tdn') + '</span><span class="adj-t"><b>' + esc(adjNote(a)) + '</b><small>' + esc(adjWhen(a)) + '</small></span>' +
+      '<span class="adj-h"><b>' + (pos ? '+' : '−') + num(Math.abs(+a.hours || 0), 1) + ' sa</b><small>' + wdEq(a.hours) + '</small></span>' +
+      (admin ? '<span class="adj-act"><button type="button" class="icon-btn" data-adj-edit="' + k + '" title="Düzenle" aria-label="Düzeltmeyi düzenle">' + ic('edit') + '</button><button type="button" class="icon-btn danger-h" data-adj-del="' + k + '" title="Sil" aria-label="Düzeltmeyi sil">' + ic('trash') + '</button></span>' : '') + '</div>';
+  }));
+}
+function adjEditModal(a, dayH, done) {
+  const key = adjKey(a);
+  modal({ title: 'Düzeltmeyi düzenle',
+    body: '<form class="form" id="adj-form">' +
+      field('Açıklama', '<input name="note" required maxlength="160" value="' + esc(sentenceCase(a.note)) + '">', '<span data-note-prev>Personel bu açıklamayı bakiye hareketlerinde görür.</span>') +
+      '<div class="row2">' + field('Miktar', '<input name="amount" required inputmode="decimal" autocomplete="off" value="' + ((+a.hours || 0) >= 0 ? '+' : '-') + String(Math.abs(+a.hours || 0)).replace('.', ',') + '">', 'Artı ekler, eksi düşer. Ör. +72, -6, +3 gün.') +
+      field('Birim', '<select name="unit"><option value="hour">Saat</option><option value="day">Gün</option></select>') + '</div>' +
+      '<div id="adj-prev" class="calc muted"></div></form>',
+    foot: '<button class="btn ghost" data-close>Vazgeç</button><button class="btn primary" form="adj-form">Kaydet</button>',
+    onMount(el, close) {
+      const f = $('#adj-form', el);
+      const read = () => { const v = Object.fromEntries(new FormData(f)), r = parseOtAmount(v.amount, v.unit, dayH); return r ? Math.round(r.hours * 100) / 100 : null; };
+      const prev = () => { const h = read(); $('#adj-prev', el).innerHTML = h == null ? 'Anlaşılmadı. Ör. <b>+72</b>, <b>-6</b>, <b>+3 gün</b>.' : '<p>Eski: ' + adjAmt(a.hours, dayH) + '</p><div class="ot-conv">' + hdTxt(h, dayH) + '</div>'; };
+      f.addEventListener('input', prev); f.addEventListener('change', prev); prev(); notePreview(f);
+      f.onsubmit = async e => {
+        e.preventDefault();
+        const h = read(), note = sentenceCase(f.elements.note.value);
+        if (!note) { toast('Açıklama yazın.', 'err'); return; }
+        if (h == null) { toast('Miktarı saat ya da gün olarak girin (ör. +72 ya da -1 gün).', 'err'); return; }
+        if (!h) { toast('Miktar sıfır olamaz; kaydı kaldırmak için silin.', 'err'); return; }
+        try {
+          await saveCfg(c => {
+            const i = (c.overtimeAdjustments || []).findIndex(x => adjKey(x) === key);
+            if (i < 0) { const er = new Error('Düzeltme bulunamadı; başka biri değiştirmiş olabilir.'); er.local = true; throw er; }
+            c.overtimeAdjustments[i] = { ...c.overtimeAdjustments[i], id: c.overtimeAdjustments[i].id || uid(), note, hours: h, editedBy: me.displayName, editedAt: Date.now() };
+          }, 'Düzeltme güncellendi');
+          close(); done();
+        } catch (err) { if (err && err.local) toast(err.message, 'err'); /* diğerleri bildirildi */ }
+      };
+    }
+  });
+}
+const hdTxt = (h, dayH) => '<b>' + num(h, 1) + ' <small>saat</small></b><b>' + num(h / dayH, 2) + ' <small>gün</small></b><b>' + num(h / IS_GUNU, 2) + ' <small>iş günü</small></b>';
 function overtimeBalanceModal(pid) {
-  const p = E.person(cfg(), pid), ledger = E.overtimeLedger(cfg(), data.schedules, pid);
+  const p = E.person(cfg(), pid), ledger = E.overtimeLedger(cfg(), data.schedules, pid, callouts()), dayH = hrsOf();
   modal({ title: E.fullName(p) + ' · Fazla mesai bakiyesi',
-    body: '<p>Mevcut bakiye: <b>' + hrsTxt(ledger.balance) + '</b>. Toplam bakiyenin kaç saat olmasını istediğinizi girin. Önceki kayıtlar korunur; fark düzeltme olarak eklenir.</p><form class="form" id="ot-form">' + field('Toplam bakiye (saat)', '<input type="number" name="hours" required step="1" value="' + ledger.balance + '">') + field('Açıklama', '<input name="note" required placeholder="Ör. Sistem öncesinden kalan 10 nöbet">') + '</form>' + '<div class="det-list">' + ledger.manual.map(a => '<p>' + esc(a.note) + ' · ' + hrsTxt(a.hours) + '</p>').join('') + '</div>',
+    body: '<p>Mevcut bakiye:</p><div class="ot-conv">' + hdTxt(ledger.balance, dayH) + '</div>' +
+      '<form class="form" id="ot-form">' +
+      field('İşlem', '<select name="mode"><option value="add">Bakiyeye ekle / çıkar</option><option value="set">Toplam bakiyeyi belirle</option></select>') +
+      '<div class="row2">' + field('Miktar', '<input name="amount" required inputmode="decimal" autocomplete="off" placeholder="Ör. 72 ya da +3 gün">', 'Saat ya da gün yazabilirsiniz: 72, 72 saat, +3 gün, -1 gün. 1 gün = ' + dayH + ' saat (bir nöbet).') +
+      field('Birim', '<select name="unit"><option value="hour">Saat</option><option value="day">Gün</option></select>') + '</div>' +
+      '<div id="ot-prev" class="calc muted"></div>' +
+      field('Açıklama', '<input name="note" required maxlength="160" placeholder="Ör. Sistem öncesinden kalan 10 nöbet">', '<span data-note-prev>Personel bu açıklamayı bakiye hareketlerinde görür.</span>') + '</form>' + (ledger.manual.length ? '<h3 class="adj-head">Girilen düzeltmeler <small class="muted">· personel de bu açıklamaları görür</small></h3>' + adjListHtml(ledger.manual, dayH, true) : ''),
     foot: '<button class="btn ghost" data-close>Vazgeç</button><button class="btn primary" form="ot-form">Kaydet</button>',
-    onMount(el, close) { $('#ot-form', el).onsubmit = async e => {
-      e.preventDefault(); const f = new FormData(e.target), hours = +f.get('hours');
-      if (!Number.isFinite(hours)) return;
-      try { await saveCfg(c => { const current = E.overtimeLedger(c, data.schedules, pid).balance; (c.overtimeAdjustments = c.overtimeAdjustments || []).push({ id: uid(), personId: pid, hours: hours - current, note: f.get('note').trim(), by: me.displayName, at: Date.now() }); }, 'Fazla mesai bakiyesi kaydedildi'); close(); } catch (err) { /* bildirildi */ }
-    }; }
+    onMount(el, close) {
+      const f = $('#ot-form', el);
+      const read = () => {
+        const v = Object.fromEntries(new FormData(f)), a = parseOtAmount(v.amount, v.unit, dayH);
+        if (!a) return null;
+        const total = v.mode === 'set' && !a.signed ? a.hours : ledger.balance + a.hours;
+        return { delta: total - ledger.balance, total, entered: a.hours };
+      };
+      const prev = () => {
+        const out = $('#ot-prev', el), r = read();
+        if (!String(f.elements.amount.value).trim()) { out.innerHTML = ''; return; }
+        if (!r) { out.innerHTML = 'Anlaşılmadı. Ör. <b>72</b>, <b>72 saat</b>, <b>+3 gün</b>.'; return; }
+        out.innerHTML = '<p>Girilen:</p><div class="ot-conv">' + hdTxt(r.entered, dayH) + '</div><p>Yeni bakiye:</p><div class="ot-conv">' + hdTxt(r.total, dayH) + '</div>';
+      };
+      f.addEventListener('input', prev); f.addEventListener('change', prev); notePreview(f);
+      /* Girilen düzeltmeyi düzenle / sil; ardından pencere güncel bakiyeyle yeniden açılır. */
+      const reopen = () => { close(); overtimeBalanceModal(pid); };
+      el.addEventListener('click', async e => {
+        const b = e.target.closest('[data-adj-edit],[data-adj-del]');
+        if (!b) return;
+        const key = b.dataset.adjEdit || b.dataset.adjDel, a = ledger.manual.find(x => adjKey(x) === key);
+        if (!a) return;
+        if (b.dataset.adjEdit) { adjEditModal(a, dayH, reopen); return; }
+        if (!(await confirmBox('Düzeltme silinsin mi?', '<b>' + esc(adjNote(a)) + '</b> · ' + adjAmt(a.hours, dayH) + '<br>Silinince bu miktar bakiyeden çıkar ve personelin hareketlerinden kalkar.', 'Sil', true))) return;
+        try { await saveCfg(c => { c.overtimeAdjustments = (c.overtimeAdjustments || []).filter(x => adjKey(x) !== key); }, 'Düzeltme silindi'); reopen(); } catch (err) { /* bildirildi */ }
+      });
+      f.onsubmit = async e => {
+        e.preventDefault();
+        const r = read(), note = sentenceCase(f.elements.note.value);
+        if (!note) { toast('Açıklama yazın.', 'err'); return; }
+        if (!r) { toast('Miktarı saat ya da gün olarak girin (ör. 72 ya da +3 gün).', 'err'); return; }
+        if (Math.abs(r.delta) < 1e-9) { toast('Bakiye değişmiyor.', 'warn'); return; }
+        try { await saveCfg(c => { const current = E.overtimeLedger(c, data.schedules, pid, callouts()).balance; (c.overtimeAdjustments = c.overtimeAdjustments || []).push({ id: uid(), personId: pid, hours: Math.round((r.total - current) * 100) / 100, note, by: me.displayName, at: Date.now() }); }, 'Fazla mesai bakiyesi kaydedildi · ' + hrsTxt(r.total) + ' (' + num(r.total / dayH, 2) + ' gün)'); close(); } catch (err) { /* bildirildi */ }
+      };
+    }
   });
 }
 
@@ -747,9 +1336,8 @@ function shiftsBetween(pid, from, to) {
 }
 function reqRow(r, admin) {
   const c = cfg(), t = E.leaveType(c, r.type), p = E.person(c, r.personId), st = REQ_STATUS[r.status] || REQ_STATUS.pending;
-  const x = { from: r.from, to: r.to };
   return '<div class="leave-row req" style="--t:' + (t.color || '#888') + '"><div class="lr-main">' + pname(p) + '<span class="ltype">' + esc(t.name) + '</span><span class="chip ' + st[1] + '">' + st[0] + '</span></div>' +
-    '<div class="lr-dates">' + E.fmtDate(r.from) + ' – ' + E.fmtDate(r.to) + '<small>' + E.leaveCalendarDays(x) + ' takvim günü · ' + E.leaveWorkdays(c, x, r.from, r.to) + ' iş günü</small></div>' +
+    '<div class="lr-dates">' + spanDates(r) + '</div>' +
     '<div class="lr-note">' + (r.note ? esc(r.note) : '') + (r.reply ? '<small class="reply">' + (r.status === 'rejected' ? 'Red gerekçesi: ' : 'Not: ') + esc(r.reply) + '</small>' : '') +
     (r.decidedBy ? '<small>' + esc(r.decidedBy) + ' · ' + new Date(r.decidedAt).toLocaleDateString('tr-TR') + '</small>' : '<small>Talep: ' + new Date(r.createdAt).toLocaleDateString('tr-TR') + '</small>') + '</div>' +
     '<div class="lr-act">' + (admin && r.status === 'pending' ? '<button class="btn sm primary" data-act="req-approve" data-id="' + r.id + '">' + ic('check') + 'Onayla</button><button class="btn sm" data-act="req-reject" data-id="' + r.id + '">Reddet</button>' :
@@ -757,7 +1345,7 @@ function reqRow(r, admin) {
       !admin && r.uid === me.uid && r.status === 'pending' ? '<button class="btn sm" data-act="req-cancel" data-id="' + r.id + '">Geri çek</button>' : '') + '</div></div>';
 }
 function requestsPanel() {
-  const reqs = (data.requests || []).filter(r => (r.to || '') >= ui.year + '-01-01' && (r.from || '') <= ui.year + '-12-31' || r.status === 'pending');
+  const reqs = (data.requests || []).filter(r => !isAvail(r) && ((r.to || '') >= ui.year + '-01-01' && (r.from || '') <= ui.year + '-12-31' || r.status === 'pending'));
   if (isAdmin()) {
     const pend = reqs.filter(r => r.status === 'pending'), done = reqs.filter(r => r.status !== 'pending');
     if (!pend.length && !done.length) return '';
@@ -773,35 +1361,50 @@ function reqModal(date) {
   modal({
     title: 'İzin talebi',
     body: '<form class="form" id="req-form">' +
-      field('İzin türü', '<select name="type">' + (c.leaveTypes || []).map(t => '<option value="' + t.id + '">' + esc(t.name) + '</option>').join('') + '</select>') +
+      spanFields({}) +
+      field('İzin türü', '<select name="type">' + (c.leaveTypes || []).filter(t => !t.unavailable).map(t => '<option value="' + t.id + '">' + esc(t.name) + '</option>').join('') + '</select>') +
       '<div class="row2">' + field('Başlangıç', '<input type="date" name="from" required min="' + today + '" value="' + day + '">') + field('Bitiş (dahil)', '<input type="date" name="to" required min="' + today + '" value="' + day + '">') + '</div>' +
       '<p class="calc muted" id="req-calc"></p>' +
       field('Açıklama', '<input name="note" placeholder="İsteğe bağlı">') + '</form>',
     foot: '<button class="btn ghost" data-close>Vazgeç</button><button class="btn primary" form="req-form">Talebi gönder</button>',
     onMount(el, close) {
-      const f = $('#req-form', el);
+      const f = $('#req-form', el), hourly = bindSpan(f);
       const calc = () => {
         const v = Object.fromEntries(new FormData(f)), out = $('#req-calc', el);
+        if (hourly()) v.to = v.from;
         if (!v.from || !v.to) { out.textContent = ''; return; }
         if (v.to < v.from) { out.textContent = 'Bitiş tarihi başlangıçtan önce olamaz.'; return; }
-        const x = { from: v.from, to: v.to }, hits = shiftsBetween(me.personId, v.from, v.to);
-        out.textContent = E.leaveCalendarDays(x) + ' takvim günü, ' + E.leaveWorkdays(c, x, v.from, v.to) + ' iş günü.' + (hits.length ? ' Bu tarihlerde nöbetiniz var (' + hits.join(', ') + '); onaylanırsa yerinize başka biri yazılır.' : '') +
+        const hits = shiftsBetween(me.personId, v.from, v.to);
+        if (hourly()) {
+          const x = { from: v.from, to: v.from, hours: +v.hours };
+          out.textContent = (hits.length ? 'Bu gün nöbetiniz var; nöbet sırasında ' + num(+v.hours || 0) + ' saat izin istiyorsunuz.' : 'Bu gün nöbetiniz görünmüyor. Saatlik izin yalnızca nöbet gününde alınabilir.') + (+v.hours > 0 ? ' ' + overtimeUseNote(me.personId, x) : '');
+          return;
+        }
+        const x = { from: v.from, to: v.to };
+        out.textContent = E.leaveCalendarDays(x) + ' gün.' + (hits.length ? ' Bu tarihlerde nöbetiniz var (' + hits.join(', ') + '); onaylanırsa yerinize başka biri yazılır.' : '') +
           (E.leaveType(c, v.type).overtime ? ' ' + overtimeUseNote(me.personId, x) : '');
       };
-      f.addEventListener('input', calc); calc();
+      f.addEventListener('input', calc); f.addEventListener('change', calc); calc();
       f.addEventListener('submit', async e => {
         e.preventDefault();
-        const v = Object.fromEntries(new FormData(f));
+        const v = Object.fromEntries(new FormData(f)), isH = hourly();
+        if (isH) v.to = v.from;
         if (v.to < v.from) { toast('Bitiş tarihi başlangıçtan önce olamaz.', 'err'); return; }
+        if (isH && !(+v.hours > 0 && +v.hours <= 24)) { toast('Saatlik izin için 0,5 ile 24 arasında bir saat girin.', 'err'); return; }
+        if (isH && !shiftsBetween(me.personId, v.from, v.from).length) { toast('Saatlik izin yalnızca nöbet tuttuğunuz günde alınabilir.', 'err'); return; }
         if (!me.personId || (data.requests || []).some(r => r.personId === me.personId && r.status === 'pending' && r.from <= v.to && r.to >= v.from)) { toast('Personel bağlantınızı ve aynı tarihleri kapsayan bekleyen taleplerinizi kontrol edin.', 'err'); return; }
-        try { await run(() => store.createRequest({ personId: me.personId, requester: me.displayName, type: v.type, from: v.from, to: v.to, note: v.note.trim() }), 'Talebiniz yöneticiye iletildi'); close(); } catch (err) { /* bildirildi */ }
+        const req = { personId: me.personId, requester: me.displayName, type: v.type, from: v.from, to: v.to, note: v.note.trim() };
+        if (isH) req.hours = +v.hours;
+        try { await run(() => store.createRequest(req), 'Talebiniz yöneticiye iletildi'); close(); } catch (err) { /* bildirildi */ }
       });
     }
   });
 }
 /* İzin kaydedilmeden önce: kişinin o tarihlerdeki nöbetlerine yerine atanacakları hesapla. */
+const noPlan = () => ({ schedules: {}, changes: [] });
 const cfgWith = leave => { const c2 = clone(cfg()); c2.leaves = (c2.leaves || []).filter(x => x.id !== leave.id).concat(leave); return c2; };
 function planCover(leave, picks) {
+  if (E.isHourly(leave)) return noPlan();
   return E.coverLeave(cfgWith(leave), data.schedules, leave.personId, leave.from, leave.to, { picks, leaveId: leave.id, type: leave.type });
 }
 const hrsOf = () => +(cfg().settings.shiftHours || 24);
@@ -809,8 +1412,8 @@ const balH = x => bal(x * hrsOf()) + (Math.abs(x) < 0.05 ? '' : ' <small class="
 /* İzinle boşalan her nöbet için yerine tutacak kişiyi yöneticiye seçtirir.
    Adaylar en uygundan başlayarak sıralanır (kurallara uygun olanlar, bakiyesi en eksik olan önce).
    Döner: { picks } ya da vazgeçilirse null. Boşalan nöbet yoksa doğrudan onay kutusu. */
-function pickCover(leave, title, intro, okLabel) {
-  const c = cfg(), slots = E.coverOptions(cfgWith(leave), data.schedules, leave.personId, leave.from, leave.to);
+function pickCover(leave, title, intro, okLabel, o = {}) {
+  const c = cfg(), dep = !!o.deputy, slots = E.coverOptions(o.cfg2 || cfgWith(leave), data.schedules, leave.personId, o.from || leave.from, o.to || leave.to);
   if (!slots.length) return confirmBox(title, intro, okLabel).then(ok => (ok ? { picks: {} } : null));
   const who = esc(E.fullName(E.person(c, leave.personId)));
   /* Adayın durumu: bakiye, bu ayki mesai, önceki ve sonraki nöbet. */
@@ -833,16 +1436,16 @@ function pickCover(leave, title, intro, okLabel) {
   const optRow = (s, o, i, rec) => '<label class="cand' + (o.ok ? '' : ' bad') + '" style="--c:' + colorOf(o.person.id) + '"><input type="radio" name="' + s.key + '" value="' + o.person.id + '"' + (i === 0 && o.ok ? ' checked' : '') + '><i></i>' +
     '<span><b>' + esc(E.fullName(o.person)) + (rec ? ' <em class="rec">Önerilen</em>' : '') + '</b><small class="facts">' + facts(s, o) + '</small>' +
     (o.ok ? (rec && s.whyTop ? '<small class="okay">' + esc(s.whyTop) + '</small>' : '') + (o.move ? '<small class="okay">O gün ek ' + esc(o.move.map(id => (E.post(c, id) || {}).name || '').join(', ')) + ' nöbetinde; oradan alınır, dinlenmesi ve saati değişmez</small>' : '') : '<small>' + esc(o.notes.join(' · ')) + '</small>') + '</span></label>';
-  const body = '<p class="lead">' + intro + '</p><p class="muted">' + who + ' izinliyken aşağıdaki nöbetler boşalıyor. Her biri için yerine kimin tutacağını seçin. Liste en uygundan başlar: önce dinlenme ve diğer kurallara uyanlar; aralarında nöbet bakiyesi en eksik olan, bu ay mesaisi hedefin altında kalan ve en uzun dinlenmiş olan üstte. ' +
+  const body = '<p class="lead">' + intro + '</p><p class="muted">' + who + (dep ? ' vekalet süresince ve vekaletin ' + E.DEPUTY_BEFORE + ' gün öncesi / ' + E.DEPUTY_AFTER + ' gün sonrasında nöbet tutamaz; aşağıdaki nöbetleri iptal edilecek. <b>Vekalet verebilmek için her nöbete yerine tutacak kişiyi seçmeniz zorunludur.</b>' : ' izinliyken aşağıdaki nöbetler boşalıyor.') + ' Her biri için yerine kimin tutacağını seçin. Liste en uygundan başlar: önce dinlenme ve diğer kurallara uyanlar; aralarında nöbet bakiyesi en eksik olan, bu ay mesaisi hedefin altında kalan ve en uzun dinlenmiş olan üstte. ' +
     (E.leaveType(c, leave.type).overtime ? 'İzinlinin bakiyesinden toplam <b>' + leave.debitHours + ' saat</b> düşer. Yerine tutanın çalıştığı saatler kendi aylık hesabına eklenir. Kurala uymayan birini de seçebilirsiniz; ihlal uyarı olarak gösterilir.' : 'Yerine tutanın çalıştığı saatler aylık hesabına eklenir.') + '</p>' +
     '<form id="cover-form" class="cover-pick">' + slots.map(s => {
       const pst = E.post(c, s.postId), ok = s.options.filter(o => o.ok), bad = s.options.filter(o => !o.ok);
       s.whyTop = ok.length ? why(s, ok[0], ok) : '';
       return '<div class="pick" role="radiogroup" aria-label="' + esc(E.fmtDateLong(s.date)) + '"><h3 class="pick-title">' + E.fmtDateLong(s.date) + (c.posts.length > 1 ? ' · ' + esc(pst.name) : '') + '</h3>' +
-        (ok.length ? '<div class="cands">' + ok.map((o, i) => optRow(s, o, i, i === 0)).join('') + '</div>' : '<p class="err-text">Bu gün için dinlenme ve diğer kurallara uyan kimse yok. Önerilen: ayın kalanını yeniden düzenlemek.</p>') +
-        '<div class="cands"><label class="cand none"><input type="radio" name="' + s.key + '" value="*"' + (ok.length ? '' : ' checked') + '><span><b>Ayın kalanını yeniden düzenle' + (ok.length ? '' : ' <em class="rec">Önerilen</em>') + '</b><small>Bu günden ay sonuna kadar dağıtım yeniden yapılır; önceki günler, sabitlenenler ve diğer seçimleriniz korunur, 24/72 bozulmaz. Yerine yazılan kişi kayda geçer.</small></span></label></div>' +
-        '<details class="others"><summary>Kurala uymayanlar ve boş bırakma (' + bad.length + ')</summary><div class="cands">' + bad.map((o, i) => optRow(s, o, i, false)).join('') +
-        '<label class="cand none"><input type="radio" name="' + s.key + '" value=""><span><b>Boş bırak</b><small>Sonra elle doldurulur</small></span></label></div></details></div>';
+        (ok.length ? '<div class="cands">' + ok.map((o, i) => optRow(s, o, i, i === 0)).join('') + '</div>' : dep ? '<p class="err-text">Bu gün için dinlenme ve diğer kurallara uyan kimse yok. Önerilen: ayın kalanını yeniden düzenlemek (sistem 24/72 kuralına uyan kişiyi yazar). Ya da aşağıdan birini seçin; ihlal denetimde gösterilir.</p>' : '<p class="err-text">Bu gün için dinlenme ve diğer kurallara uyan kimse yok. Önerilen: ayın kalanını yeniden düzenlemek.</p>') +
+        (dep && ok.length ? '' : '<div class="cands"><label class="cand none"><input type="radio" name="' + s.key + '" value="*"' + (ok.length ? '' : ' checked') + '><span><b>Ayın kalanını yeniden düzenle' + (ok.length ? '' : ' <em class="rec">Önerilen</em>') + '</b><small>Bu günden ay sonuna kadar dağıtım yeniden yapılır; önceki günler, sabitlenenler ve diğer seçimleriniz korunur, 24/72 bozulmaz. Yerine yazılan kişi kayda geçer.</small></span></label></div>') +
+        '<details class="others"' + (dep && !ok.length ? ' open' : '') + '><summary>Kurala uymayanlar' + (dep ? '' : ' ve boş bırakma') + ' (' + bad.length + ')</summary><div class="cands">' + bad.map((o, i) => optRow(s, o, i, false)).join('') +
+        (dep ? '' : '<label class="cand none"><input type="radio" name="' + s.key + '" value=""><span><b>Boş bırak</b><small>Sonra elle doldurulur</small></span></label>') + '</div></details></div>';
     }).join('') + '</form><p class="note">Seçim sonrası Çizelge sayfasındaki denetim, kalan kural ihlallerini gösterir.</p>';
   return new Promise(resolve => {
     let done = false;
@@ -853,6 +1456,7 @@ function pickCover(leave, title, intro, okLabel) {
         $('[data-ok]', el).onclick = () => {
           const picks = {};
           slots.forEach(s => { const r = $('input[name="' + s.key + '"]:checked', el); picks[s.key] = r ? r.value : ''; });
+          if (dep && Object.values(picks).some(v => !v)) { toast('Vekalet verebilmek için her nöbete yerine tutacak bir kişi seçin.', 'err'); return; }
           if (E.leaveType(c, leave.type).overtime && Object.values(picks).some(v => !v || v === '*')) { toast('Fazla mesai izni için her nöbete yerine tutacak bir isim seçin. Kurala uymayanlar listesinden de seçim yapabilirsiniz.', 'err'); return; }
           done = true; close(); resolve({ picks });
         };
@@ -871,17 +1475,31 @@ async function approveRequest(id) {
   const p = E.person(c, r.personId);
   if (!p) { toast('Talebin bağlı olduğu personel bulunamadı.', 'err'); return; }
   const leave = { id: uid(), personId: r.personId, type: r.type, from: r.from, to: r.to, note: r.note || '', requestId: r.id };
-  if ((c.leaves || []).some(l => l.personId === r.personId && l.from <= r.to && l.to >= r.from)) { toast('Bu tarihlerde onaylı bir izin var. Önce onaylı günleri düzenleyin veya bu talebi reddedin.', 'err'); return; }
+  if (E.isHourly(r)) {
+    leave.to = leave.from; leave.hours = +r.hours; leave.debitHours = leave.hours;
+    if (!E.leaveType(c, leave.type).overtime) { toast('Saatlik izin yalnızca fazla mesaiden düşen izin türüyle onaylanabilir.', 'err'); return; }
+    if (!shiftsBetween(p.id, leave.from, leave.from).length) { toast('Bu gün kişinin nöbeti yok; saatlik izin yalnızca nöbet gününde onaylanır.', 'err'); return; }
+    const L = E.overtimeLedger(c, data.schedules, p.id, callouts());
+    if (!L || L.balance < leave.hours) { toast('Fazla mesai bakiyesi bu izin için yetersiz (' + hrsTxt(L ? L.balance : 0) + ').', 'err'); return; }
+    const ok = await confirmBox('Saatlik izin onaylansın mı?', '<b>' + esc(E.fullName(p)) + '</b> · ' + E.fmtDate(leave.from) + ' nöbeti sırasında <b>' + num(leave.hours) + ' saat</b> izin. Kişi nöbette kalır, çizelge değişmez. Fazla mesai bakiyesi ' + hrsTxt(L.balance) + ' → ' + hrsTxt(L.balance - leave.hours) + '.', 'Onayla');
+    if (!ok) return;
+    try {
+      const nextCfg = clone(cfg()); (nextCfg.leaves = nextCfg.leaves || []).push(leave);
+      await run(() => store.resolveRequest(id, nextCfg, {}, { status: 'approved', decidedBy: me.displayName, decidedAt: Date.now() }), 'Saatlik izin onaylandı, bakiyeden düşüldü');
+    } catch (e) { /* bildirildi */ }
+    return;
+  }
+  if ((c.leaves || []).some(l => l.personId === r.personId && !E.isHourly(l) && l.from <= r.to && l.to >= r.from)) { toast('Bu tarihlerde onaylı bir izin var. Önce onaylı günleri düzenleyin veya bu talebi reddedin.', 'err'); return; }
   if (E.leaveType(c, leave.type).overtime) {
     Object.assign(leave, E.overtimeRelease(c, data.schedules, leave));
     if (!leave.debitHours) { toast('Fazla mesai izni için mevcut nöbet günü seçilmeli.', 'err'); return; }
-    if (E.overtimeLedger(c, data.schedules, p.id).balance < leave.debitHours) { toast('Fazla mesai bakiyesi bu izin için yetersiz.', 'err'); return; }
+    if (E.overtimeLedger(c, data.schedules, p.id, callouts()).balance < leave.debitHours) { toast('Fazla mesai bakiyesi bu izin için yetersiz.', 'err'); return; }
   }
-  const sel = await pickCover(leave, 'İzin onaylansın mı?', '<b>' + esc(E.fullName(p)) + '</b> · ' + esc(E.leaveType(c, r.type).name) + ' · ' + E.fmtDate(r.from) + ' – ' + E.fmtDate(r.to), 'Onayla ve işle');
+  const sel = await pickCover(leave, isAvail(r) ? 'İstek kabul edilsin mi?' : 'İzin onaylansın mı?', '<b>' + esc(E.fullName(p)) + '</b> · ' + esc(E.leaveType(c, r.type).name) + ' · ' + E.fmtDate(r.from) + ' – ' + E.fmtDate(r.to), 'Onayla ve işle');
   if (!sel) return;
   if (E.leaveType(cfg(), leave.type).overtime) {
     const fresh = E.overtimeRelease(cfg(), data.schedules, leave);
-    if (JSON.stringify(fresh.releasedDates) !== JSON.stringify(leave.releasedDates) || E.overtimeLedger(cfg(), data.schedules, leave.personId).balance < leave.debitHours) { toast('Çizelge veya bakiye değişti. Talebi güncel bilgilerle tekrar onaylayın.', 'err'); return; }
+    if (JSON.stringify(fresh.releasedDates) !== JSON.stringify(leave.releasedDates) || E.overtimeLedger(cfg(), data.schedules, leave.personId, callouts()).balance < leave.debitHours) { toast('Çizelge veya bakiye değişti. Talebi güncel bilgilerle tekrar onaylayın.', 'err'); return; }
   }
   const plan = planCover(leave, sel.picks);
   try {
@@ -916,19 +1534,28 @@ function leaveModal(id) {
     title: id ? 'İzni düzenle' : 'İzin ekle',
     body: '<form class="form" id="leave-form">' +
       field('Personel', '<select name="personId" required><option value="">Seçin</option>' + people.map(p => '<option value="' + p.id + '"' + (p.id === l.personId ? ' selected' : '') + '>' + esc(E.fullName(p)) + '</option>').join('') + '</select>') +
+      spanFields(l) +
       field('İzin türü', '<select name="type" required data-original-type="' + esc(id ? l.type : '') + '">' + leaveTypeOptions(l.type) + '</select><button type="button" class="link" data-act="lt-manage">İzin türlerini yönet</button>') +
       '<div class="row2">' + field('Başlangıç', '<input type="date" name="from" required value="' + l.from + '">') + field('Bitiş (dahil)', '<input type="date" name="to" required value="' + l.to + '">') + '</div>' +
       '<p class="calc muted" id="leave-calc"></p>' +
       field('Not', '<input name="note" value="' + esc(l.note || '') + '" placeholder="İsteğe bağlı">') + '</form>',
     foot: '<button class="btn ghost" data-close>Vazgeç</button><button class="btn primary" form="leave-form">Kaydet</button>',
     onMount(el, close) {
-      const f = $('#leave-form', el);
+      const f = $('#leave-form', el), hourly = bindSpan(f);
       const calc = () => {
         c = cfg();
         const v = Object.fromEntries(new FormData(f)), out = $('#leave-calc', el);
+        if (hourly()) {
+          v.to = v.from;
+          if (!v.from) { out.textContent = ''; return; }
+          const on = v.personId && shiftsBetween(v.personId, v.from, v.from).length;
+          out.textContent = (!v.personId ? '' : on ? 'Bu gün nöbeti var; nöbette kalır, çizelge değişmez.' : 'Bu gün nöbeti görünmüyor. Saatlik izin yalnızca nöbet gününde verilir.') +
+            (v.personId && +v.hours > 0 ? ' ' + overtimeUseNote(v.personId, { from: v.from, to: v.from, hours: +v.hours }, id) : '');
+          return;
+        }
         if (!v.from || !v.to || v.to < v.from) { out.textContent = v.to < v.from ? 'Bitiş tarihi başlangıçtan önce olamaz.' : ''; return; }
         const x = { from: v.from, to: v.to };
-        let txt = E.leaveCalendarDays(x) + ' takvim günü, ' + E.leaveWorkdays(c, x, v.from, v.to) + ' iş günü.';
+        let txt = E.leaveCalendarDays(x) + ' gün.';
         if (v.personId) {
           const hits = [];
           Object.keys(data.schedules).forEach(m => { for (let d = 0; d < E.daysIn(m); d++) { const dt = E.dateOf(m, d); if (dt >= v.from && dt <= v.to && (c.posts || []).some(p => E.dayList(data.schedules[m], p.id, d).includes(v.personId))) hits.push(E.fmtDate(dt)); } });
@@ -937,13 +1564,33 @@ function leaveModal(id) {
         }
         out.textContent = txt;
       };
-      f.addEventListener('input', calc); calc();
+      f.addEventListener('input', calc); f.addEventListener('change', calc); calc();
       f.addEventListener('submit', async e => {
         e.preventDefault();
         c = cfg();
         const v = Object.fromEntries(new FormData(f));
+        if (hourly()) {
+          const hours = +v.hours;
+          if (!(hours > 0 && hours <= 24)) { toast('Saatlik izin için 0,5 ile 24 arasında bir saat girin.', 'err'); return; }
+          if (!E.leaveType(c, v.type).overtime) { toast('Saatlik izin için fazla mesaiden düşen bir izin türü seçin.', 'err'); return; }
+          if (!shiftsBetween(v.personId, v.from, v.from).length) { toast('Bu gün kişinin nöbeti yok; saatlik izin yalnızca nöbet gününde verilir.', 'err'); return; }
+          const ledger = E.overtimeLedger(c, data.schedules, v.personId, callouts());
+          const refund = ledger ? ledger.uses.filter(u => u.leave.id === id).reduce((n, u) => n + u.hours, 0) : 0;
+          if (!ledger || ledger.balance + refund < hours) { toast('Fazla mesai bakiyesi bu izin için yetersiz.', 'err'); return; }
+          const rec = { id: id || uid(), personId: v.personId, type: v.type, from: v.from, to: v.from, hours, debitHours: hours, note: v.note.trim() };
+          if (l.requestId) rec.requestId = l.requestId;
+          try {
+            await saveCfg(cc => {
+              cc.leaves = cc.leaves || [];
+              const i = cc.leaves.findIndex(x => x.id === id);
+              if (i >= 0) cc.leaves[i] = rec; else cc.leaves.push(rec);
+            }, 'Saatlik izin kaydedildi, bakiyeden düşüldü');
+            close();
+          } catch (err) { /* bildirildi */ }
+          return;
+        }
         if (v.to < v.from) { toast('Bitiş tarihi başlangıçtan önce olamaz.', 'err'); return; }
-        const overlap = (c.leaves || []).find(x => x.id !== id && x.personId === v.personId && x.from <= v.to && v.from <= x.to);
+        const overlap = (c.leaves || []).find(x => x.id !== id && !E.isHourly(x) && x.personId === v.personId && x.from <= v.to && v.from <= x.to);
         if (overlap && !(await confirmBox('Çakışan izin', 'Bu kişinin ' + E.fmtDate(overlap.from) + ' – ' + E.fmtDate(overlap.to) + ' tarihli başka bir izni var. Yine de kaydedilsin mi?', 'Kaydet'))) return;
         const rec = { id: id || uid(), personId: v.personId, type: v.type, from: v.from, to: v.to, note: v.note.trim() };
         if (E.leaveType(c, rec.type).overtime) {
@@ -951,7 +1598,7 @@ function leaveModal(id) {
           const kept = l.personId === rec.personId ? (l.releasedDates || []).filter(dt => dt >= rec.from && dt <= rec.to) : [];
           rec.releasedDates = [...new Set(kept.concat(current.releasedDates))];
           rec.debitHours = rec.releasedDates.length * hrsOf();
-          const ledger = E.overtimeLedger(c, data.schedules, rec.personId);
+          const ledger = E.overtimeLedger(c, data.schedules, rec.personId, callouts());
           const refund = ledger.uses.filter(u => u.leave.id === id).reduce((n, u) => n + u.hours, 0);
           if (!rec.debitHours || ledger.balance + refund < rec.debitHours) { toast('Mevcut nöbet günlerini seçin ve yeterli fazla mesai bakiyesi olduğundan emin olun.', 'err'); return; }
         }
@@ -976,10 +1623,103 @@ function leaveModal(id) {
   });
 }
 
+/* ================= Vekalet =================
+   Şube müdürü izindeyken yerine bir personel vekil bırakılır (08:00–17:00 çalışır). Vekalet aralığında ve
+   aralığın 3 gün öncesi / 1 gün sonrasında vekile nöbet yazılmaz; vekalet edilen her iş günü +8 saat sayılır.
+   Çizelge varsa bu günlerdeki nöbetleri için yerine tutacak kişi zorunlu olarak seçtirilir. */
+const deputies = () => (cfg().deputies || []).slice().sort((a, b) => b.from.localeCompare(a.from));
+const depSpan = dp => E.fmtDate(dp.from) + ' – ' + E.fmtDate(dp.to);
+const depWorkdays = dp => E.deputyDays(cfg(), dp);
+function deputyLine(dp) {
+  const days = depWorkdays(dp), h = days.reduce((a, x) => a + x.hours, 0), w = E.deputyWindow(dp);
+  return days.length + ' iş günü · +' + num(h) + ' saat · ' + E.fmtDate(w.from) + ' – ' + E.fmtDate(w.to) + ' arası nöbet yazılmaz';
+}
+function deputiesPanel() {
+  if (!isAdmin()) return '';
+  const list = deputies();
+  return '<section class="panel"><div class="panel-head"><h2>' + ic('shield') + 'Vekaletler</h2><button class="btn sm" data-act="deputy-add">' + ic('plus') + 'Vekalet ver</button></div>' +
+    (list.length ? '<div class="leave-list">' + list.map(dp => '<div class="leave-row dep-row" style="--t:#0f766e"><div class="lr-main">' + pname(E.person(cfg(), dp.personId)) + '<span class="ltype">Vekalet</span></div>' +
+      '<div class="lr-dates">' + depSpan(dp) + '<small>' + esc(deputyLine(dp)) + '</small></div>' +
+      '<div class="lr-note">' + esc(dp.note || '') + '</div>' +
+      '<div class="lr-act"><button class="icon-btn danger-h" data-act="deputy-del" data-id="' + esc(dp.id) + '" aria-label="Vekaleti sil">' + ic('trash') + '</button></div></div>').join('') + '</div>'
+      : '<p class="muted">Kayıtlı vekalet yok. Çizelge sayfasında <b>Vekalet</b> düğmesiyle tarihleri takvimden işaretleyebilir ya da buradan ekleyebilirsiniz.</p>') +
+    '<p class="note">Vekil 08:00–17:00 çalışır. Vekalet günlerinde ve vekaletin ' + E.DEPUTY_BEFORE + ' gün öncesi ile ' + E.DEPUTY_AFTER + ' gün sonrasında nöbet yazılmaz. Vekalet edilen her iş günü kişinin çalışma saatine 8 saat eklenir (yarım gün arifede 4 saat).</p></section>';
+}
+/* Takvimden aralık seçimi: ilk dokunuş başlangıç, ikincisi bitiş. */
+function rangePickBar() {
+  const r = ui.rangePick;
+  if (!r) return '';
+  return '<div class="range-bar">' + ic('shield') + '<span>' + (r.from ? '<b>Başlangıç: ' + E.fmtDate(r.from) + '</b>. Şimdi vekaletin <b>bitiş</b> gününe dokunun (aynı güne dokunursanız tek gün).' : 'Vekalet aralığını seçin: önce <b>başlangıç</b> gününe dokunun.') + '</span><button class="btn sm ghost" data-act="range-cancel">Vazgeç</button></div>';
+}
+function rangeCell(d) {
+  const date = E.dateOf(ui.ym, d), r = ui.rangePick;
+  if (!r.from) { r.from = date; render(); return; }
+  const from = r.from < date ? r.from : date, to = r.from < date ? date : r.from;
+  ui.rangePick = null; render();
+  deputyModal({ from, to });
+}
+function deputyModal(pre = {}) {
+  const c = cfg(), first = E.dateOf(E.addMonths(today.slice(0, 7), 1), 0);
+  const people = (c.people || []).filter(p => p.active !== false);
+  modal({
+    title: 'Vekalet ver',
+    body: '<p class="muted">Şube müdürü izindeyken yerine vekil bırakılacak personeli seçin. Vekil bu günlerde 08:00–17:00 çalışır; vekalet süresince ve vekaletin <b>' + E.DEPUTY_BEFORE + ' gün öncesi</b> ile <b>' + E.DEPUTY_AFTER + ' gün sonrasında</b> nöbet yazılmaz. Her vekalet iş günü çalışma saatine +8 saat eklenir.</p>' +
+      '<form class="form" id="dep-form">' +
+      field('Vekil (personel)', '<select name="personId" required><option value="">Seçin</option>' + people.map(p => '<option value="' + p.id + '"' + (p.id === pre.personId ? ' selected' : '') + '>' + esc(E.fullName(p)) + '</option>').join('') + '</select>') +
+      '<div class="row2">' + field('Başlangıç', '<input type="date" name="from" required value="' + (pre.from || first) + '">') + field('Bitiş (dahil)', '<input type="date" name="to" required value="' + (pre.to || pre.from || first) + '">') + '</div>' +
+      '<p class="calc muted" id="dep-calc"></p>' +
+      field('Not', '<input name="note" placeholder="İsteğe bağlı, ör. Şube müdürü yıllık izinde">') + '</form>',
+    foot: '<button class="btn ghost" data-close>Vazgeç</button><button class="btn primary" form="dep-form">Vekalet ver</button>',
+    onMount(el, close) {
+      const f = $('#dep-form', el);
+      const calc = () => {
+        const v = Object.fromEntries(new FormData(f)), out = $('#dep-calc', el);
+        if (!v.from || !v.to) { out.textContent = ''; return; }
+        if (v.to < v.from) { out.textContent = 'Bitiş tarihi başlangıçtan önce olamaz.'; return; }
+        const dp = { id: '', personId: v.personId, from: v.from, to: v.to }, w = E.deputyWindow(dp);
+        let txt = (E.diffDays(v.from, v.to) + 1) + ' gün, ' + deputyLine(dp) + '.';
+        if (v.personId) {
+          const hits = shiftsBetween(v.personId, w.from, w.to);
+          if (hits.length) txt += ' Bu aralıkta nöbetleri var (' + hits.join(', ') + '); iptal edilecek, her biri için yerine tutacak kişiyi seçmeniz istenecek.';
+        }
+        const clash = E.deputyClash(cfg(), dp);
+        if (clash) txt += ' Uyarı: ' + E.fullName(E.person(cfg(), clash.personId)) + ' için ' + depSpan(clash) + ' vekaleti ile çakışıyor.';
+        out.textContent = txt;
+      };
+      f.addEventListener('input', calc); f.addEventListener('change', calc); calc();
+      f.addEventListener('submit', async e => {
+        e.preventDefault();
+        const v = Object.fromEntries(new FormData(f));
+        if (!v.personId) { toast('Vekil olacak personeli seçin.', 'err'); return; }
+        if (v.to < v.from) { toast('Bitiş tarihi başlangıçtan önce olamaz.', 'err'); return; }
+        const dp = { id: uid(), personId: v.personId, from: v.from, to: v.to, note: (v.note || '').trim(), by: me.displayName, at: Date.now() };
+        const clash = E.deputyClash(cfg(), dp);
+        if (clash) { toast('Bu tarihlerde zaten bir vekalet var (' + E.fullName(E.person(cfg(), clash.personId)) + ', ' + depSpan(clash) + ').', 'err'); return; }
+        const c2 = clone(cfg()); c2.deputies = (c2.deputies || []).concat(dp);
+        const w = E.deputyWindow(dp), p = E.person(c2, dp.personId);
+        let plan = { schedules: {}, changes: [] };
+        if (shiftsBetween(dp.personId, w.from, w.to).length) {
+          const sel = await pickCover({ personId: dp.personId, type: 'vekalet', from: w.from, to: w.to }, 'Vekalet: yerine kim tutacak?',
+            '<b>' + esc(E.fullName(p)) + '</b> · Vekalet ' + depSpan(dp) + ' · Nöbet yazılmayacak aralık ' + E.fmtDate(w.from) + ' – ' + E.fmtDate(w.to), 'Vekalet ver ve ata', { deputy: true, cfg2: c2 });
+          if (!sel) return;
+          plan = E.coverLeave(c2, data.schedules, dp.personId, w.from, w.to, { picks: sel.picks, leaveId: dp.id, type: 'vekalet' });
+        }
+        try {
+          await saveCfg(cc => { cc.deputies = (cc.deputies || []).filter(x => x.id !== dp.id).concat(dp); });
+          await run(() => saveCover(plan), plan.changes.length ? 'Vekalet verildi; nöbetleri yerine seçilen kişilere atandı' : 'Vekalet verildi' + (Object.keys(data.schedules).some(m => m >= E.ymOf(w.from) && m <= E.ymOf(w.to)) ? '' : '; çizelge oluşturulurken bu günlere nöbet yazılmayacak'));
+          close();
+        } catch (err) { /* bildirildi */ }
+      });
+    }
+  });
+}
+
 /* ================= Denge (birikimli bakiye) ================= */
 function viewBalance() {
+  if (!isAdmin()) return '<section class="page-head"><div><h1>Bakiyem</h1><p class="muted">Fazla mesai bakiyeniz, yıllık izniniz, acil çağrılarınız ve hareketleriniz. Her ay iş günü × 8 saat çalışmakla yükümlüsünüz (ör. Aralık 2026: 184 saat). Çizelge ' + E.monthlyHoursOf(cfg()) + ' saat üzerinden hazırlanır; kesinleşen her ayda tuttuğunuz nöbet saatinin yasal süreden farkı ve acil çağrı saatleriniz bakiyenize yazılır.</p></div></section>' + (me.personId ? myBalanceCards(me.personId, true) : '<p class="empty-note">Hesabınız bir personel kaydına bağlı değil.</p>');
   const people = (cfg().people || []).filter(p => p.active !== false && (isAdmin() || p.id === me.personId));
-  return '<section class="page-head"><div><h1>Fazla mesai bakiyesi</h1><p class="muted">Aylık hedef 168 saat. Bir nöbetlik izin 24 saat bakiyeden düşer. Biriken bakiye yeni çizelgenin hedefini değiştirmez.</p></div></section>' + overtimePanel(people);
+  return '<section class="page-head"><div><h1>Fazla mesai bakiyesi</h1><p class="muted">Çizelge ' + E.monthlyHoursOf(cfg()) + ' saat üzerinden hazırlanır. Bakiye ise her ayın yasal çalışma süresine göre hesaplanır: iş günü × 8 saat (ör. Aralık 2026: 23 iş günü = 184 saat; çizelge 168 saatse aradaki 16 saat bakiyeden düşer, gerekirse eksiye iner). Kesinleşen her ay, çizelgenin son haliyle aşağıdan bakiyeye aktarılır. Acil çağrı saatleri bakiyeye eklenir. Bir nöbetlik izin 24 saat bakiyeden düşer.</p></div></section>' + overtimePanel(people) + monthTransferPanel() +
+    calloutPayPanel() + calloutsPanel(callouts().filter(x => E.calloutValid(x)).slice().sort((a, b) => String(b.start).localeCompare(String(a.start))), true);
 }
 function viewLegacyBalance() {
   const c = cfg(), months = Object.keys(data.schedules).filter(m => !c.settings.startMonth || m >= c.settings.startMonth).sort();
@@ -1089,7 +1829,7 @@ function viewPeople() {
       '<div class="avatar">' + esc(E.initials(p)) + '</div><div class="pc-main"><h3>' + esc(E.fullName(p)) + (p.code ? '<span class="code">' + esc(p.code) + '</span>' : '') + '</h3>' +
       (p.title ? '<p class="muted">' + esc(p.title) + '</p>' : '') +
       '<p>' + ((p.posts || []).map(id => esc((E.post(c, id) || {}).name || '?')).join(', ') || '<span class="bal minus">Görev atanmamış</span>') + '</p>' +
-      '<p class="muted small">' + [p.active === false ? 'Pasif' : '', p.phone ? esc(p.phone) : '', (p.offWeekdays || []).length ? 'Tutmadığı günler: ' + p.offWeekdays.map(w => E.WEEKDAYS[w]).join(', ') : '', 'Yıllık izin hakkı: ' + (p.annualLeave || 0) + ' gün', E.shareOf(p) !== 1 ? 'Nöbet payı: %' + Math.round(E.shareOf(p) * 100) : ''].filter(Boolean).join(' · ') + '</p></div>' +
+      '<p class="muted small">' + [p.active === false ? 'Pasif' : '', p.phone ? esc(p.phone) : '', (p.offWeekdays || []).length ? 'Tutmadığı günler: ' + p.offWeekdays.map(w => E.WEEKDAYS[w]).join(', ') : '', (p.offDates || []).length ? 'Tutmadığı tarihler: ' + p.offDates.length + ' gün' : '', (p.mustWeekdays || []).length ? 'Tuttuğu günler: ' + p.mustWeekdays.map(w => E.WEEKDAYS[w]).join(', ') : '', (p.mustDates || []).length ? 'Tutacağı tarihler: ' + p.mustDates.length + ' gün' : '', 'Yıllık izin hakkı: ' + (p.annualLeave || 0) + ' gün', E.shareOf(p) !== 1 ? 'Nöbet payı: %' + Math.round(E.shareOf(p) * 100) : ''].filter(Boolean).join(' · ') + '</p></div>' +
       '<div class="pc-act"><button class="icon-btn" data-act="person-edit" data-id="' + p.id + '" aria-label="Düzenle">' + ic('edit') + '</button></div></article>';
   });
   return h + '</div>' + (people.length ? '' : '<p class="empty-note">Henüz personel yok.</p>');
@@ -1105,18 +1845,55 @@ function personModal(id) {
       field('Unvan', '<input name="title" value="' + esc(p.title || '') + '" placeholder="ör. Enformasyon Memuru">') +
       '<fieldset><legend>Tuttuğu nöbet görevleri</legend>' + (c.posts || []).filter(pst => assignOf(pst) === 'people').map(pst => '<label class="check"><input type="checkbox" name="posts" value="' + pst.id + '"' + ((p.posts || []).includes(pst.id) ? ' checked' : '') + '> ' + esc(pst.name) + '</label>').join('') + ((c.posts || []).some(pst => assignOf(pst) !== 'people') ? '<small class="muted">' + (c.posts || []).filter(pst => assignOf(pst) !== 'people').map(pst => esc(pst.name)).join(', ') + ' için kimin tutacağı Ayarlar → Nöbet görevleri bölümünden seçilir.</small>' : '') + '</fieldset>' +
       '<fieldset><legend>Nöbet tutmadığı günler</legend><div class="wd-row">' + [1, 2, 3, 4, 5, 6, 0].map(w => '<label class="check pill"><input type="checkbox" name="off" value="' + w + '"' + ((p.offWeekdays || []).includes(w) ? ' checked' : '') + '> ' + E.WEEKDAYS_SHORT[w] + '</label>').join('') + '</div><small class="muted">Kalıcı kısıtlar için. Tek seferlik durumlar için izin girin.</small></fieldset>' +
+      '<fieldset><legend>Nöbet tuttuğu günler</legend><div class="wd-row">' + [1, 2, 3, 4, 5, 6, 0].map(w => '<label class="check pill"><input type="checkbox" name="must" value="' + w + '"' + ((p.mustWeekdays || []).includes(w) ? ' checked' : '') + '> ' + E.WEEKDAYS_SHORT[w] + '</label>').join('') + '</div><small class="muted">Seçilen günlerde mutlaka nöbet yazılır (izinli ya da nöbet tutmadığı günler hariç).</small></fieldset>' +
+      '<fieldset class="off-cal"><legend>Nöbet tutacağı / tutmadığı tarihler</legend><div class="oc-head"><span class="seg-tabs sm oc-mode" role="group" aria-label="İşaret türü"><button type="button" class="on" data-oc-mode="must" aria-pressed="true"><i class="oc-dot must"></i>Tutar</button><button type="button" data-oc-mode="off" aria-pressed="false"><i class="oc-dot off"></i>Tutamaz</button></span>' +
+      '<button type="button" class="icon-btn" data-oc-nav="-1" aria-label="Önceki ay">' + ic('left') + '</button><input type="month" data-oc-month aria-label="Ay seçin" value="' + ui.ym + '"><button type="button" class="icon-btn" data-oc-nav="1" aria-label="Sonraki ay">' + ic('right') + '</button></div>' +
+      '<div class="oc-grid" data-oc-grid></div><div class="oc-chips" data-oc-chips></div><small class="muted">Önce <b>Tutar</b> (yeşil) ya da <b>Tutamaz</b> (kırmızı) seçin, sonra ayı seçip günlere dokunun. Yeşil günlerde mutlaka nöbet yazılır (izinliyse yazılmaz); kırmızı günlerde yazılmaz. Aynı renge tekrar dokunursanız işaret kalkar.</small></fieldset>' +
       '<div class="row3">' + field('Yıllık izin hakkı (gün)', '<input type="number" name="annualLeave" min="0" max="60" value="' + (p.annualLeave || 0) + '">') + field('Göreve başlama', '<input type="date" name="startDate" value="' + (p.startDate || '') + '">', 'Boşsa sınır yok') + field('Ayrılış', '<input type="date" name="endDate" value="' + (p.endDate || '') + '">', 'Boşsa sınır yok') + '</div>' +
       '<div class="row2">' + field('Nöbet payı (%)', '<input type="number" name="share" min="0" max="200" step="5" value="' + (p.share != null && p.share !== '' ? p.share : 100) + '">', 'Herkes %100. Kısmi görevli için ör. %50: hakkı diğerlerinin yarısı olur.') +
       field('Not', '<input name="note" value="' + esc(p.note || '') + '">') + '</div>' +
       '<label class="check"><input type="checkbox" name="active"' + (p.active !== false ? ' checked' : '') + '> Aktif (nöbet listesine dahil)</label></form>',
     foot: (id ? '<button class="btn danger ghost" data-del>' + ic('trash') + (used ? 'Pasife al' : 'Sil') + '</button><span class="grow"></span>' : '') + '<button class="btn ghost" data-close>Vazgeç</button><button class="btn primary" form="person-form">Kaydet</button>',
     onMount(el, close) {
+      /* Tek takvim: Tutar (yeşil) ya da Tutamaz (kırmızı) seçilir, günlere dokunularak işaretlenir.
+         Bir tarih aynı anda iki işarette olamaz; aynı işarete tekrar dokunulursa kalkar. */
+      const sets = { off: new Set(p.offDates || []), must: new Set(p.mustDates || []) }, other = { off: 'must', must: 'off' };
+      const cal = $('.off-cal', el), monthIn = $('[data-oc-month]', cal);
+      let mode = 'must';
+      const drawCal = () => {
+        const ym = /^\d{4}-\d{2}$/.test(monthIn.value) ? monthIn.value : ui.ym, D = E.daysIn(ym), lead = (E.weekdayOf(E.dateOf(ym, 0)) + 6) % 7;
+        let g = [1, 2, 3, 4, 5, 6, 0].map(w => '<span class="oc-wd">' + E.WEEKDAYS_SHORT[w] + '</span>').join('') + '<span></span>'.repeat(lead);
+        for (let d = 0; d < D; d++) {
+          const dt = E.dateOf(ym, d), w = E.weekdayOf(dt), k = sets.must.has(dt) ? 'must' : sets.off.has(dt) ? 'off' : '';
+          g += '<button type="button" class="oc-day' + (k ? ' on ' + k : '') + (w === 0 || w === 6 ? ' we' : '') + '" data-oc-day="' + dt + '" aria-pressed="' + !!k + '" title="' + E.fmtDateLong(dt) + (k ? ' · ' + (k === 'must' ? 'tutar' : 'tutamaz') : '') + '">' + (d + 1) + '</button>';
+        }
+        $('[data-oc-grid]', cal).innerHTML = g;
+        const all = [...sets.must].map(dt => [dt, 'must']).concat([...sets.off].map(dt => [dt, 'off'])).sort((a, b) => a[0].localeCompare(b[0]));
+        $('[data-oc-chips]', cal).innerHTML = all.map(([dt, k]) => '<span class="oc-chip ' + k + '" title="' + (k === 'must' ? 'Tutar' : 'Tutamaz') + '">' + E.fmtDate(dt) + '<button type="button" data-oc-del="' + dt + '" aria-label="' + E.fmtDate(dt) + ' kaldır">×</button></span>').join('');
+      };
+      cal.addEventListener('click', e => {
+        const day = e.target.closest('[data-oc-day]'), del = e.target.closest('[data-oc-del]'), nav = e.target.closest('[data-oc-nav]'), md = e.target.closest('[data-oc-mode]');
+        if (md) { mode = md.dataset.ocMode; cal.querySelectorAll('[data-oc-mode]').forEach(b => { b.classList.toggle('on', b === md); b.setAttribute('aria-pressed', b === md); }); return; }
+        if (day) { const dt = day.dataset.ocDay; if (sets[mode].has(dt)) sets[mode].delete(dt); else { sets[mode].add(dt); sets[other[mode]].delete(dt); } }
+        else if (del) { sets.off.delete(del.dataset.ocDel); sets.must.delete(del.dataset.ocDel); }
+        else if (nav) monthIn.value = E.addMonths(/^\d{4}-\d{2}$/.test(monthIn.value) ? monthIn.value : ui.ym, +nav.dataset.ocNav);
+        else return;
+        drawCal();
+      });
+      monthIn.addEventListener('change', drawCal);
+      drawCal();
+      /* Haftanın günü: tutmadığı ve tuttuğu gün aynı anda seçilemez. */
+      el.querySelectorAll('input[name="off"], input[name="must"]').forEach(cb => cb.addEventListener('change', () => {
+        if (!cb.checked) return;
+        const twin = el.querySelector('input[name="' + (cb.name === 'off' ? 'must' : 'off') + '"][value="' + cb.value + '"]');
+        if (twin) twin.checked = false;
+      }));
       $('#person-form', el).addEventListener('submit', async e => {
         e.preventDefault();
         const f = e.target, fd = new FormData(f);
         const rec = {
           ...(id ? p : {}), id: id || uid(), name: fd.get('name').trim(), surname: trUpper(fd.get('surname').trim()), code: fd.get('code').trim(), phone: fd.get('phone').trim(),
-          title: fd.get('title').trim(), posts: fd.getAll('posts'), offWeekdays: fd.getAll('off').map(Number), annualLeave: +fd.get('annualLeave') || 0,
+          title: fd.get('title').trim(), posts: fd.getAll('posts'), offWeekdays: fd.getAll('off').map(Number), offDates: [...sets.off].sort(), mustWeekdays: fd.getAll('must').map(Number), mustDates: [...sets.must].sort(), annualLeave: +fd.get('annualLeave') || 0,
           startDate: fd.get('startDate'), endDate: fd.get('endDate'), note: fd.get('note').trim(), active: !!fd.get('active'),
           share: fd.get('share') === '' ? 100 : Math.max(0, +fd.get('share'))
         };
@@ -1197,8 +1974,8 @@ function viewSettings() {
   /* --- Dağıtım kuralları --- */
   h += setCard('dagitim', 'sliders', 'Dağıtım kuralları', 'Otomatik dağıtımın herkese uyguladığı genel kurallar.',
     '<form class="opts" id="set-rules">' +
-    optRow('Aylık mesai hedefi (saat)', 'Herkes için sabit 168 saat, yani 7 nöbet. Fazla mesai bakiyesi hedefi değiştirmez.', '<input type="number" class="num" name="monthlyHours" readonly aria-label="Aylık mesai hedefi" value="168">', 'label') +
-    optRow('Fazla mesai bakiyesi başlangıcı', 'Bu aydan itibaren kesinleşen çizelgelerde hedefin üstünde tutulan saatler kişinin fazla mesai bakiyesine yazılır ve izin olarak kullanılabilir. Bakiye İzinler sayfasında görünür.', '<input type="month" name="hoursStartMonth" aria-label="Fazla mesai bakiyesi başlangıcı" value="' + E.hoursStartOf(c) + '">', 'label') +
+    optRow('Aylık mesai hedefi (saat)', 'Çizelge herkes için bu saat üzerinden hazırlanır (168 saat = 7 nöbet). Değişiklik yeni oluşturulan çizelgelerde uygulanır. Fazla mesai bakiyesi ise ayın yasal çalışma süresine (iş günü × 8 saat) göre hesaplanır.', '<input type="number" class="num" name="monthlyHours" min="1" max="744" step="1" required aria-label="Aylık mesai hedefi" value="' + E.monthlyHoursOf(c) + '">', 'label') +
+    optRow('Fazla mesai bakiyesi başlangıcı', 'Bu aydan itibaren fazla mesai izinleri bakiyeden ayrıca düşülür ve çizelgede aylık mesai uyarıları gösterilir. Kesinleşen aylar (öncesi de dahil) Fazla mesai sayfasından bakiyeye aktarılır.', '<input type="month" name="hoursStartMonth" aria-label="Fazla mesai bakiyesi başlangıcı" value="' + E.hoursStartOf(c) + '">', 'label') +
     optRow('Hafta sonu, Cuma ve tatilleri dengeli dağıt', 'Açıkken bu günler ayrı ayrı dengelenir; aynı kişiye hep aynı gün düşmez. Kapalıyken yalnızca toplam nöbet sayısı dengelenir.', '<input type="checkbox" class="sw" name="balanceWeekends"' + (s.balanceWeekends !== false ? ' checked' : '') + '>', 'label') +
     optRow('Art arda iki hafta sonu nöbet yazma', 'Bir hafta sonu nöbet tutan, sonraki hafta sonu boş kalır. Önceki ayın son hafta sonu da dikkate alınır. Sabit döngü görevleri (ör. 2. nöbetçi) bu kurala tabi değildir.', '<input type="checkbox" class="sw" name="noConsecutiveWeekends"' + (s.noConsecutiveWeekends ? ' checked' : '') + '>', 'label') +
     optRow('Ayda en fazla hafta sonu / tatil nöbeti', 'Kişi başı Cumartesi, Pazar ve resmi tatil nöbeti üst sınırı. Boş bırakırsanız sınır uygulanmaz.', '<input type="number" class="num" name="maxWeekend" min="0" max="15" placeholder="Yok" aria-label="Üst sınır" value="' + (s.maxWeekend ?? '') + '">', 'label') +
@@ -1411,19 +2188,268 @@ function accountModal() {
   });
 }
 
+/* ================= Benim ayım ================= */
+/* Personelin seçili ay özeti: nöbet ve saat, hafta sonu/tatil, fazla mesai bakiyesi, yıllık izin ve sıradaki nöbetler. */
+function myMonthCard(ym) {
+  const c = cfg(), pid = me.personId, p = E.person(c, pid), sched = data.schedules[ym], y = +today.slice(0, 4);
+  if (!p) return '';
+  const monthName = E.MONTHS[E.ymParts(ym).m - 1];
+  const shifts = sched ? E.personShifts(c, { [ym]: sched }, pid) : [];
+  const row = sched ? E.monthHours(c, sched, ym).find(r => r.person.id === pid) : null;
+  const target = row ? Math.round(row.target) : Math.round(E.hoursTarget(c, p, ym));
+  const hours = shifts.length * hrsOf();
+  const wk = shifts.filter(x => ['sat', 'sun', 'hol'].includes(E.dayCat(c, x.date))).length;
+  const L = E.overtimeLedger(c, data.schedules, pid, callouts());
+  const right = +p.annualLeave || 0, left = right - E.annualUsed(c, pid, y);
+  const next = E.personShifts(c, data.schedules, pid, today).slice(0, 4);
+  const multi = (c.posts || []).filter(E.isActivePost).length > 1;
+  const stat = (v, l, cls = '') => '<span class="mm-stat ' + cls + '"><b>' + v + '</b><small>' + l + '</small></span>';
+  const pct = target > 0 ? Math.min(100, hours / target * 100) : 0;
+  let h = '<section class="my-month" aria-label="Benim ayım"><div class="mm-head"><b>Benim ayım</b><small>' + monthName + (sched ? (sched.status === 'final' ? '' : ' · <em class="draft-tag">taslak</em>') : ' · yayınlanmadı') + '</small></div>';
+  if (sched) {
+    h += '<div class="mm-stats">' + stat(shifts.length, 'nöbet') + stat(hours, target > 0 ? '/ ' + target + ' saat' : 'saat', target > 0 && hours < target ? 'warn' : '') + stat(wk, 'h.sonu / tatil') +
+      (L ? stat((L.balance > 0 ? '+' : '') + num(L.balance, 0), 'sa bakiye', L.balance < 0 ? 'neg' : '') : stat(right ? left : '–', 'gün izin')) + '</div>' +
+      (target > 0 ? '<div class="mm-bar" role="img" aria-label="Aylık hedefin yüzde ' + Math.round(pct) + ' kadarı"><i style="width:' + pct + '%"></i></div>' : '');
+    if (L && right) h += '<p class="mm-sub">Yıllık izin: <b>' + left + '</b> / ' + right + ' gün kaldı</p>';
+  }
+  h += '<div class="mm-next"><small>Sıradaki nöbetleriniz</small>' + (next.length ? next.map(x => {
+    const pst = E.post(c, x.postId), busy = swapOpenFor(x.date);
+    return '<span class="mm-item" title="' + esc(E.fmtDateLong(x.date) + (pst ? ' · ' + pst.name : '')) + '"><em>' + E.fmtDate(x.date).slice(0, -5) + '</em> ' + E.WEEKDAYS_SHORT[E.weekdayOf(x.date)] + (multi && pst ? ' · ' + esc(E.postLabel(pst)) : '') + (isDraft(x.date.slice(0, 7)) ? '<i class="mm-tag draft-tag" title="Çizelge kesinleşmedi; değişebilir">taslak</i>' : '') +
+      (busy ? '<i class="mm-tag">takasta</i>' : !isAdmin() ? '<button class="link mm-swap" data-act="swap-new" data-date="' + x.date + '" title="Bu nöbet için takas öner">Takas</button>' : '') + '</span>';
+  }).join('') : '<span class="muted">Yayınlanmış yaklaşan nöbetiniz yok.</span>') + '</div>';
+  if (next.some(x => published(x.date.slice(0, 7)))) h += '<button class="btn sm mm-ics" data-act="ics">' + ic('cal') + 'Takvime ekle</button>';
+  return h + '</section>';
+}
+
+/* ================= Takvime ekle (.ics) ================= */
+function downloadIcs() {
+  if (!me.personId) return;
+  const from = E.dateOf(E.addMonths(today.slice(0, 7), -1), 0);
+  const { text, count } = buildIcs(cfg(), finalScheds(), me.personId, { from });
+  if (!count) { toast('Takvime eklenecek yayınlanmış nöbetiniz yok.', 'warn'); return; }
+  download(new Blob([text], { type: 'text/calendar;charset=utf-8' }), 'nobetlerim.ics');
+  toast(count + ' nöbet takvim dosyasına yazıldı. Dosyayı açıp takviminize ekleyin; her nöbetten önceki akşam 20:00\'de hatırlatma gelir.');
+}
+
+/* ================= Nöbet takası ================= */
+const SWAP_STATUS = { peer: ['Karşı tarafın yanıtı bekleniyor', 'draft'], admin: ['Yönetici onayı bekleniyor', 'draft'], approved: ['Onaylandı', 'ok'], rejected: ['Yönetici reddetti', 'rej'], declined: ['Karşı taraf kabul etmedi', 'rej'] };
+const swapsAll = () => (data && data.swaps) || [];
+const swapOpen = w => w.status === 'peer' || w.status === 'admin';
+/* Yanıt bekleyen takaslar: yöneticide onay sırası, personelde kendisine gelen öneriler. */
+const swapsWaiting = () => !data ? [] : isAdmin() ? swapsAll().filter(w => w.status === 'admin') : swapsAll().filter(w => w.status === 'peer' && w.toPersonId === me.personId);
+const swapOpenFor = date => swapsAll().some(w => swapOpen(w) && ((w.fromPersonId === me.personId && w.fromDate === date) || (w.toPersonId === me.personId && w.toDate === date)));
+const swapWho = w => E.fullName(E.person(cfg(), w.fromPersonId)) + ' ⇄ ' + E.fullName(E.person(cfg(), w.toPersonId));
+const swapWhat = w => E.fmtDate(w.fromDate) + (w.toDate ? ' ↔ ' + E.fmtDate(w.toDate) : ' (karşılıksız devir)');
+const fmtStamp = ms => new Date(ms).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' });
+const shiftLabel = (date, postId) => { const pst = E.post(cfg(), postId), multi = (cfg().posts || []).filter(E.isActivePost).length > 1; return E.fmtDateLong(date) + (multi && pst ? ' · ' + esc(pst.name) : ''); };
+function swapIssuesHtml(plan) {
+  if (!plan.ok) return '<p class="cap-note bad">' + ic('alert') + '<span>' + esc(plan.stale) + '</span></p>';
+  if (!plan.issues.length) return '<p class="cap-note ok">' + ic('check') + '<span>Takas 24/72 ve diğer kurallara uygun.</span></p>';
+  return '<div class="cap-note warn">' + ic('alert') + '<span>Takas şu kurallarla çelişiyor; yönetici yine de onaylayabilir:<ul>' + plan.issues.map(i => '<li>' + esc(i.msg) + '</li>').join('') + '</ul></span></div>';
+}
+
+/* Personel: kendi nöbeti için takas önerisi. */
+function swapModal(date) {
+  const c = cfg(), ym = date.slice(0, 7), sched = data.schedules[ym];
+  const myPost = E.shiftPosts(c, sched, me.personId, date)[0];
+  if (!myPost || !hasSched(ym) || date < today) { toast('Bu gün çizelgede bir nöbetiniz yok.', 'err'); return; }
+  if (swapOpenFor(date)) { toast('Bu nöbet için zaten açık bir takas öneriniz var.', 'warn'); return; }
+  const people = (c.people || []).filter(p => p.active !== false && p.id !== me.personId && (p.posts || []).length);
+  if (!people.length) { toast('Takas yapılabilecek başka personel yok.', 'err'); return; }
+  const st = { to: '', mode: 'swap', toDate: '' };
+  const theirShifts = pid => E.personShifts(c, data.schedules, pid, today).filter(x => x.date !== date && hasSched(x.date.slice(0, 7)));
+  const current = () => ({ fromPersonId: me.personId, fromDate: date, fromPost: myPost, toPersonId: st.to, toDate: st.mode === 'swap' ? st.toDate : '', toPost: st.mode === 'swap' && st.toDate ? (theirShifts(st.to).find(x => x.date === st.toDate) || {}).postId || '' : '' });
+  const part = () => {
+    if (!st.to) return '<p class="muted">Önce takas yapmak istediğiniz kişiyi seçin.</p>';
+    const ts = theirShifts(st.to), who = esc(E.fullName(E.person(c, st.to)));
+    let h = '<div class="seg-tabs sw-mode" role="tablist">' + [['swap', 'Nöbet değiş'], ['give', 'Karşılıksız devret']].map(m => '<button type="button" role="tab" aria-selected="' + (st.mode === m[0]) + '" class="' + (st.mode === m[0] ? 'on' : '') + '" data-mode="' + m[0] + '">' + m[1] + '</button>').join('') + '</div>';
+    if (st.mode === 'swap') {
+      h += ts.length ? '<p class="muted small">Karşılığında ' + who + ' kişisinin hangi nöbetini alırsınız?</p><div class="sw-days">' + ts.slice(0, 24).map(x => '<button type="button" class="sw-day' + (st.toDate === x.date ? ' on' : '') + '" data-date="' + x.date + '"><b>' + E.fmtDate(x.date).slice(0, -5) + '</b><small>' + E.WEEKDAYS_SHORT[E.weekdayOf(x.date)] + '</small></button>').join('') + '</div>'
+        : '<p class="muted">' + who + ' için çizelgede yaklaşan nöbet yok. Karşılıksız devredebilirsiniz.</p>';
+    } else h += '<p class="muted small">Nöbetinizi karşılıksız devredersiniz: ' + who + ' sizin yerinize tutar, saatler ona yazılır.</p>';
+    const w = current();
+    if (st.mode === 'give' || w.toDate) h += swapIssuesHtml(E.swapPlan(c, data.schedules, w));
+    return h;
+  };
+  modal({
+    title: 'Takas öner', wide: true,
+    body: '<p class="lead">Sizin nöbetiniz: <b>' + shiftLabel(date, myPost) + '</b></p>' + (isDraft(ym) ? '<p class="cap-note">' + ic('alert') + '<span><b>Taslak çizelge.</b> Takas taslağa göre önerilir; yönetici çizelgeyi kesinleştirmeden önce nöbetler değişebilir.</span></p>' : '') + '<form class="form" id="sw-form" onsubmit="return false">' +
+      field('Kiminle?', '<select name="to"><option value="">Seçin</option>' + people.map(p => '<option value="' + p.id + '">' + esc(E.fullName(p)) + '</option>').join('') + '</select>') +
+      '<div id="sw-part">' + part() + '</div>' +
+      field('Not (isteğe bağlı)', '<input name="note" maxlength="200" placeholder="Ör. O gün ailevi bir işim var">') + '</form>' +
+      '<p class="note">Öneri önce karşı tarafa gider. Kabul ederse yönetici onaylar ve çizelgeye işlenir.</p>',
+    foot: '<button class="btn ghost" data-close>Vazgeç</button><button class="btn primary" data-send disabled>' + ic('swap') + 'Öneriyi gönder</button>',
+    onMount(el, close) {
+      const f = $('#sw-form', el), send = $('[data-send]', el);
+      const refresh = () => { $('#sw-part', el).innerHTML = part(); const w = current(); send.disabled = !w.toPersonId || (st.mode === 'swap' && !w.toDate); };
+      f.elements.to.addEventListener('change', () => { st.to = f.elements.to.value; st.toDate = ''; st.mode = st.to && !theirShifts(st.to).length ? 'give' : 'swap'; refresh(); });
+      $('#sw-part', el).addEventListener('click', e => {
+        const m = e.target.closest('[data-mode]'), d = e.target.closest('.sw-day');
+        if (m) { st.mode = m.dataset.mode; refresh(); }
+        if (d) { st.toDate = d.dataset.date; refresh(); }
+      });
+      send.onclick = async () => {
+        const w = current(), plan = E.swapPlan(cfg(), data.schedules, w);
+        if (!plan.ok) { toast(plan.stale, 'err'); return; }
+        try { await run(() => store.createSwap({ ...w, fromName: me.displayName || '', note: f.elements.note.value.trim() }), 'Takas öneriniz ' + E.fullName(E.person(c, w.toPersonId)) + ' kişisine iletildi'); close(); } catch (err) { /* bildirildi */ }
+      };
+    }
+  });
+}
+
+/* Takas ayrıntısı: duruma ve role göre kabul / ret / onay / geri çekme. */
+function swapDetailModal(id) {
+  const body = () => {
+    const w = swapsAll().find(x => x.id === id);
+    if (!w) return '<p class="muted">Bu takas kaydı artık yok.</p>';
+    const c = cfg(), st = SWAP_STATUS[w.status] || SWAP_STATUS.peer, plan = swapOpen(w) ? E.swapPlan(c, data.schedules, w) : null;
+    const pn = pid => pname(E.person(c, pid));
+    let h = '<div class="sw-card"><div class="sw-side"><small>Öneren</small>' + pn(w.fromPersonId) + '<span>' + shiftLabel(w.fromDate, w.fromPost) + '</span><em>nöbetini veriyor</em></div><span class="sw-arrow">' + ic('swap') + '</span>' +
+      '<div class="sw-side"><small>Karşı taraf</small>' + pn(w.toPersonId) + (w.toDate ? '<span>' + shiftLabel(w.toDate, w.toPost) + '</span><em>nöbetini veriyor</em>' : '<span>Karşılıksız devir</span><em>yalnızca nöbeti alıyor</em>') + '</div></div>' +
+      '<p><span class="chip ' + st[1] + '">' + st[0] + '</span></p>' +
+      (w.note ? '<p class="muted">Öneren notu: “' + esc(w.note) + '”</p>' : '') + (w.peerNote ? '<p class="muted">Karşı taraf notu: “' + esc(w.peerNote) + '”</p>' : '') + (w.reply ? '<p class="muted">Yönetici notu: “' + esc(w.reply) + '”</p>' : '') +
+      '<ul class="sw-steps"><li class="done">Önerildi · ' + fmtStamp(w.createdAt) + '</li>' +
+      (w.peerAt ? '<li class="' + (w.status === 'declined' ? 'no' : 'done') + '">Karşı taraf ' + (w.status === 'declined' ? 'kabul etmedi' : 'kabul etti') + ' · ' + fmtStamp(w.peerAt) + '</li>' : '<li>Karşı tarafın yanıtı</li>') +
+      (w.decidedAt ? '<li class="' + (w.status === 'approved' ? 'done' : 'no') + '">' + esc(w.decidedBy || 'Yönetici') + ' ' + (w.status === 'approved' ? 'onayladı' : 'reddetti') + ' · ' + fmtStamp(w.decidedAt) + '</li>' : w.status === 'declined' ? '' : '<li>Yönetici onayı</li>') + '</ul>';
+    if (plan) h += swapIssuesHtml(plan);
+    const acts = [];
+    if (w.status === 'peer' && w.toPersonId === me.personId) acts.push('<button class="btn" data-sw="decline">Kabul etme</button><button class="btn primary" data-sw="accept"' + (plan && !plan.ok ? ' disabled' : '') + '>' + ic('check') + 'Kabul et</button>');
+    if (swapOpen(w) && w.fromUid === me.uid) acts.push('<button class="btn danger" data-sw="cancel">Öneriyi geri çek</button>');
+    if (isAdmin() && w.status === 'admin') acts.push('<button class="btn" data-sw="reject">Reddet</button><button class="btn primary" data-sw="approve"' + (plan && !plan.ok ? ' disabled' : '') + '>' + ic('check') + 'Onayla ve işle</button>');
+    if (isAdmin() && w.status !== 'admin' && w.fromUid !== me.uid) acts.push('<button class="btn danger ghost" data-sw="delete">' + ic('trash') + 'Kaydı sil</button>');
+    if ((w.status === 'peer' && w.toPersonId === me.personId) || (isAdmin() && w.status === 'admin')) h += field('Not (isteğe bağlı)', '<input id="sw-note" maxlength="200" placeholder="Karşı taraf bu notu görür">');
+    return h + (acts.length ? '<div class="sw-acts">' + acts.join('') + '</div>' : '');
+  };
+  modal({
+    title: 'Nöbet takası', wide: true, body: '<div id="swd-body">' + body() + '</div>',
+    onMount(el, close) {
+      ui.liveModal = () => { if (!el.isConnected) { ui.liveModal = null; return; } const n = $('#sw-note', el), v = n ? n.value : ''; $('#swd-body', el).innerHTML = body(); if (v && $('#sw-note', el)) $('#sw-note', el).value = v; };
+      el.addEventListener('click', async e => {
+        const b = e.target.closest('[data-sw]'); if (!b) return;
+        const w = swapsAll().find(x => x.id === id); if (!w) return;
+        const note = (($('#sw-note', el) || {}).value || '').trim(), k = b.dataset.sw;
+        try {
+          if (k === 'accept' || k === 'decline') await run(() => store.answerSwap(id, k === 'accept', note), k === 'accept' ? 'Kabul ettiniz; yönetici onayına gönderildi' : 'Takas önerisi kabul edilmedi');
+          else if (k === 'cancel') { if (!(await confirmBox('Öneri geri çekilsin mi?', 'Takas önerisi silinecek.', 'Geri çek', true))) return; await run(() => store.deleteSwap(id), 'Takas önerisi geri çekildi'); }
+          else if (k === 'delete') { if (!(await confirmBox('Takas kaydı silinsin mi?', 'Kayıt kalıcı olarak silinir. Çizelgeye işlenmiş değişiklikler korunur.', 'Sil', true))) return; await run(() => store.deleteSwap(id), 'Takas kaydı silindi'); }
+          else if (k === 'reject') await run(() => store.resolveSwap(id, {}, { status: 'rejected', reply: note, decidedBy: me.displayName, decidedAt: Date.now() }), 'Takas reddedildi');
+          else if (k === 'approve') {
+            const plan = E.swapPlan(cfg(), data.schedules, w);
+            if (!plan.ok) { toast(plan.stale, 'err'); return; }
+            if (plan.issues.length && !(await confirmBox('Kural ihlali var', 'Takas şu ihlallere yol açıyor:<ul class="issue-list">' + plan.issues.map(i => '<li class="error">' + esc(i.msg) + '</li>').join('') + '</ul>Yine de onaylansın mı?', 'Onayla'))) return;
+            await run(() => store.resolveSwap(id, plan.schedules, { status: 'approved', reply: note, decidedBy: me.displayName, decidedAt: Date.now() }), 'Takas onaylandı ve çizelgeye işlendi');
+          }
+          close();
+        } catch (err) { /* bildirildi */ }
+      });
+    }
+  });
+}
+
+/* İzinler sayfasında takas listesi. */
+function swapsPanel() {
+  const list = swapsAll().filter(w => isAdmin() || w.fromPersonId === me.personId || w.toPersonId === me.personId);
+  if (!list.length) return isAdmin() || !me.personId ? '' : '<section class="panel"><h2>Nöbet takasları</h2><p class="muted">Takas önermek için Çizelge sayfasında kendi nöbet gününüze dokunun ve <b>Takas öner</b>\'i seçin.</p></section>';
+  const waiting = new Set(swapsWaiting().map(w => w.id)), open = list.filter(swapOpen), done = list.filter(w => !swapOpen(w));
+  const row = w => { const st = SWAP_STATUS[w.status] || SWAP_STATUS.peer, wait = waiting.has(w.id);
+    return '<div class="leave-row req sw-row' + (wait ? ' waiting' : '') + '"><div class="lr-main">' + ic('swap') + '<span>' + esc(swapWho(w)) + '</span><span class="chip ' + st[1] + '">' + st[0] + '</span></div>' +
+      '<div class="lr-dates">' + swapWhat(w) + '</div><div class="lr-note">' + (w.note ? esc(w.note) : '') + '<small>Öneri: ' + new Date(w.createdAt).toLocaleDateString('tr-TR') + '</small></div>' +
+      '<div class="lr-act"><button class="btn sm' + (wait ? ' primary' : '') + '" data-act="swap-open" data-id="' + w.id + '">' + (wait ? 'Yanıtla' : 'Aç') + '</button></div></div>'; };
+  return '<section class="panel"><h2>Nöbet takasları ' + (waiting.size ? '<span class="count err">' + waiting.size + '</span>' : '') + '</h2>' +
+    (open.length ? '<div class="leave-list">' + open.map(row).join('') + '</div>' : '<p class="muted">Açık takas yok.</p>') +
+    (done.length ? '<details class="others"><summary>Sonuçlanan takaslar (' + done.length + ')</summary><div class="leave-list">' + done.map(row).join('') + '</div></details>' : '') + '</section>';
+}
+
+/* ================= Bildirim merkezi =================
+   Sunucusuz: bildirimler veriden türetilir (inbox.js). Uygulama açıkken yeni bildirim gelirse ekranda kısa
+   uyarı, sekme arka plandaysa (izin verilmişse) sistem bildirimi gösterilir. Nöbet hatırlatması günde bir kez. */
+const inboxItems = () => buildInbox({ me, admin: isAdmin(), cfg: cfg(), schedules: data.schedules, requests: data.requests, swaps: data.swaps, today });
+const seenAt = () => Math.max(+me.seenAt || 0, +pref('seen-' + me.uid, 0) || 0);
+const agoTxt = ms => { const s = (Date.now() - ms) / 1000; return s < 60 ? 'az önce' : s < 3600 ? Math.floor(s / 60) + ' dk önce' : s < 86400 ? Math.floor(s / 3600) + ' sa önce' : s < 7 * 86400 ? Math.floor(s / 86400) + ' gün önce' : new Date(ms).toLocaleDateString('tr-TR'); };
+const notifyOk = () => 'Notification' in window && Notification.permission === 'granted';
+async function systemNotify(title, body, tag, url) {
+  if (!notifyOk()) return;
+  try {
+    const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
+    if (reg) await reg.showNotification(title, { body, tag, icon: '/icons/icon-192.png', badge: '/icons/icon-192.png', data: { url: '/' + (url || '') } });
+    else new Notification(title, { body, tag, icon: '/icons/icon-192.png' });
+  } catch (e) { /* yok say */ }
+}
+function renderBell() {
+  const items = inboxItems(), seen = seenAt(), unread = items.filter(x => x.at > seen);
+  const b = $('#bell-n');
+  if (b) { b.hidden = !unread.length; b.textContent = unread.length > 9 ? '9+' : unread.length; }
+  try { if (navigator.setAppBadge) { if (unread.length) navigator.setAppBadge(unread.length); else navigator.clearAppBadge(); } } catch (e) { /* yok say */ }
+  /* Oturum açıkken yeni gelenler (yöneticinin izin talebi uyarısı zaten ayrı gösteriliyor) */
+  if (ui.inboxKnown) unread.filter(x => !ui.inboxKnown.has(x.id) && !x.id.startsWith('adm-req-') && !x.id.startsWith('rem-')).forEach(x => {
+    if (document.hidden) systemNotify(x.title, x.text, x.id, x.href); else toast(x.title, 'warn');
+  });
+  ui.inboxKnown = new Set(items.map(x => x.id));
+  /* Nöbet hatırlatması: günde bir kez sistem bildirimi */
+  const rem = items.find(x => x.id.startsWith('rem-'));
+  if (rem && notifyOk() && pref('rem-' + me.uid, '') !== rem.id) { setPref('rem-' + me.uid, rem.id); systemNotify(rem.title, rem.text, rem.id, rem.href); }
+  if (ui.liveInbox) ui.liveInbox();
+}
+function inboxModal() {
+  const seen0 = seenAt();
+  const body = () => {
+    const items = inboxItems();
+    let h = items.length ? '<div class="inbox">' + items.map(x => '<button type="button" class="ib-item' + (x.at > seen0 ? ' new' : '') + '" data-ib="' + esc(x.id) + '"><span class="ib-ic">' + ic(x.icon) + '</span><span class="ib-t"><b>' + esc(x.title) + '</b><small>' + esc(x.text) + '</small></span><time>' + agoTxt(x.at) + '</time></button>').join('') + '</div>'
+      : '<p class="empty-note">Henüz bildirim yok. Çizelge yayınlandığında, talebiniz yanıtlandığında ya da size takas önerildiğinde burada görünür.</p>';
+    if ('Notification' in window && Notification.permission === 'default') h += '<div class="ib-perm"><span>' + ic('bell') + 'Uygulama arka plandayken de bildirim ve nöbet hatırlatması alın.</span><button class="btn sm primary" data-perm>Bildirimleri aç</button></div>';
+    else if ('Notification' in window && Notification.permission === 'denied') h += '<p class="note">Sistem bildirimleri tarayıcı ayarlarından kapatılmış. Açmak için adres çubuğundaki site ayarlarını kullanın.</p>';
+    if (me.personId) h += '<p class="note">Uygulama kapalıyken de hatırlatma için nöbetlerinizi <button class="link" data-ics>takviminize ekleyin</button>: her nöbetten önceki akşam 20:00\'de telefonunuz hatırlatır.</p>';
+    return h;
+  };
+  modal({
+    title: 'Bildirimler', body: '<div id="ib-body">' + body() + '</div>',
+    onMount(el, close) {
+      ui.liveInbox = () => { if (!el.isConnected) { ui.liveInbox = null; return; } $('#ib-body', el).innerHTML = body(); };
+      const now = Date.now(); setPref('seen-' + me.uid, String(now)); me.seenAt = now;
+      store.markSeen(now).catch(e => console.warn('Okundu bilgisi kaydedilemedi:', e));
+      renderBell();
+      el.addEventListener('click', async e => {
+        if (e.target.closest('[data-perm]')) { try { await Notification.requestPermission(); } catch (x) { /* yok say */ } if (notifyOk()) toast('Bildirimler açıldı'); if (ui.liveInbox) ui.liveInbox(); return; }
+        if (e.target.closest('[data-ics]')) { downloadIcs(); return; }
+        const b = e.target.closest('[data-ib]'); if (!b) return;
+        const x = inboxItems().find(i => i.id === b.dataset.ib); if (!x) return;
+        close();
+        if (x.act === 'swap-open') swapDetailModal(x.data);
+        else if (x.act === 'avail-review') { ui.ym = x.data; location.hash = '#/cizelge/' + ui.ym; monthRequestsModal(); }
+        else if (x.href) { if (x.href.startsWith('#/cizelge/')) ui.ym = x.href.slice(10); location.hash = x.href; }
+      });
+    }
+  });
+}
+
 /* ================= Olaylar ================= */
 const actions = {
   month(t) { ui.ym = E.addMonths(ui.ym, +t.dataset.n); location.hash = '#/cizelge/' + ui.ym; },
   year(t) { ui.year += +t.dataset.n; render(); },
   focus(t) { ui.focus = t.dataset.pid && ui.focus !== t.dataset.pid ? t.dataset.pid : null; render(); },
-  cell(t) { cellModal(+t.dataset.d); },
+  cell(t) { if (ui.rangePick) rangeCell(+t.dataset.d); else cellModal(+t.dataset.d); },
+  'range-start'() { ui.rangePick = ui.rangePick ? null : { from: null }; if (ui.rangePick && ui.view === 'table') { ui.view = 'cal'; } render(); },
+  'range-cancel'() { ui.rangePick = null; render(); },
+  'deputy-add'() { deputyModal({}); },
+  async 'deputy-del'(t) {
+    const dp = (cfg().deputies || []).find(x => x.id === t.dataset.id);
+    if (!dp || !(await confirmBox('Vekalet silinsin mi?', esc(E.fullName(E.person(cfg(), dp.personId))) + ' · ' + depSpan(dp) + '. Vekalet saatleri hesaptan çıkar ve bu günlere yeniden nöbet yazılabilir. Daha önce yerine atanan nöbetler olduğu gibi kalır.', 'Sil', true))) return;
+    await saveCfg(c => { c.deputies = (c.deputies || []).filter(x => x.id !== dp.id); }, 'Vekalet silindi').catch(() => { });
+  },
   'month-requests'() { monthRequestsModal(); },
   'ot-edit'(t) { overtimeBalanceModal(t.dataset.pid); },
+  'ot-month'(t) { monthTransferModal(t.dataset.ym); },
+  async 'ot-month-undo'(t) {
+    const ym = t.dataset.ym, n = (cfg().overtimeAdjustments || []).filter(a => a.source === 'month' && a.month === ym).length;
+    if (!n || !(await confirmBox(E.monthLabel(ym) + ' aktarımı geri alınsın mı?', E.monthLabel(ym) + ' için eklenen aktarım kayıtları silinir; bakiyeler aktarım öncesine döner. Elle girdiğiniz diğer düzeltmeler etkilenmez.', 'Geri al', true))) return;
+    await saveCfg(c => { c.overtimeAdjustments = (c.overtimeAdjustments || []).filter(a => !(a.source === 'month' && a.month === ym)); }, E.monthLabel(ym) + ' aktarımı geri alındı').catch(() => { });
+  },
   generate: doGenerate,
   async finalize() {
     const s = clone(data.schedules[ui.ym]);
     s.status = s.status === 'final' ? 'draft' : 'final';
     if (s.status === 'final') {
+      s.finalizedAt = Date.now();
       const errs = E.validate(cfg(), data.schedules, ui.ym).filter(i => i.level === 'error').length;
       if (errs && !(await confirmBox('Kural ihlali var', errs + ' ihlal bulunuyor. Yine de kesinleştirilsin mi?', 'Kesinleştir'))) return;
     }
@@ -1434,11 +2460,25 @@ const actions = {
     await run(() => store.deleteSchedule(ui.ym), 'Silindi').catch(() => { });
   },
   print: printSchedule,
-  documents() { if (isAdmin()) openDocuments({ cfg: cfg(), schedules: data.schedules, ym: ui.ym, modal, download, toast, store, busy }); },
+  documents() { openDocuments({ cfg: cfg(), schedules: data.schedules, ym: ui.ym, modal, download, toast, store, busy, admin: isAdmin(), me, callouts: callouts() }); },
+  async 'callout-pay'(t) {
+    const x = callouts().find(c => c.id === t.dataset.id), pay = t.dataset.pay;
+    if (!x || E.calloutPay(x) === pay) return;
+    await run(() => store.setCalloutPay(x.id, pay), 'Acil çağrı · ' + (pay === 'ucret' ? 'ücret olarak işaretlendi; bakiyeye yazılmaz' : 'fazla mesai bakiyesine eklendi')).catch(() => { });
+  },
+  async 'callout-del'(t) {
+    const x = callouts().find(c => c.id === t.dataset.id);
+    if (!x || !(await confirmBox('Acil çağrı kaydı silinsin mi?', calloutSpan(x) + ' · ' + hrsTxt(E.calloutHours(x)) + (E.calloutPay(x) === 'izin' ? ' bakiyeden çıkarılacak.' : E.calloutPay(x) === 'ucret' ? ' ücret listesinden çıkarılacak.' : ''), 'Sil', true))) return;
+    await run(() => store.deleteCallout(x.id), 'Acil çağrı kaydı silindi').catch(() => { });
+  },
   xlsx() { download(buildXlsx(cfg(), data.schedules, ui.ym), fileBase() + '.xlsx'); },
   async png() { await exportFile(() => pngBlob(cfg(), data.schedules, ui.ym), '.png'); },
   async pdf() { await exportFile(() => pdfBlob(cfg(), data.schedules, ui.ym), '.pdf'); },
   account: accountModal,
+  inbox: inboxModal,
+  ics: downloadIcs,
+  'swap-new'(t) { swapModal(t.dataset.date); },
+  'swap-open'(t) { $$('#modal-root .modal-wrap').forEach(m => m.remove()); document.body.classList.remove('modal-open'); swapDetailModal(t.dataset.id); },
   theme(t) { ui.theme = t.dataset.theme; setPref('theme', ui.theme); applyTheme(); render(); },
   async 'rule-del'(t) { await saveCfg(c => { c.rules = (c.rules || []).filter(r => r.id !== t.dataset.id); }, 'Kural silindi').catch(() => { }); },
   'rule-date'() {
@@ -1521,6 +2561,12 @@ const actions = {
     run(() => store.saveSchedule(E.sampleNovember()), 'Kasım 2026 orijinal haline döndü').catch(() => { });
   },
   manual() { run(() => store.saveSchedule(E.emptySchedule(ui.ym)), 'Boş çizelge açıldı; günlere tıklayarak doldurun').catch(() => { }); },
+  'rest-step'(t) {
+    const key = t.dataset.key, n = +t.dataset.n, c = cfg();
+    let mn = E.minRestHours(c), mx = E.maxRestHours(c);
+    if (key === 'minRestHours') mn = Math.max(0, Math.min(mx, mn + n)); else mx = Math.max(mn, Math.min(720, mx + n));
+    saveCfg(x => { x.settings = x.settings || {}; x.settings.minRestHours = mn; x.settings.maxRestHours = mx; }, 'Dinlenme: en az ' + mn + ', en fazla ' + mx + ' saat').catch(() => { });
+  },
   explain() {
     const secs = E.explain(cfg(), data.schedules, ui.ym);
     const md = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
@@ -1544,7 +2590,12 @@ const actions = {
   },
   'leave-add'() { leaveModal(null); },
   'req-add'() { reqModal(); },
-  'notice-hide'() { (data.requests || []).filter(r => r.status === 'pending').forEach(r => ui.noticeHidden.add(r.id)); renderNotices(); },
+  'avail-open'(t) { availModal(t.dataset.ym || ui.ym); },
+  'avail-review'(t) { ui.ym = t.dataset.ym; location.hash = '#/cizelge/' + ui.ym; monthRequestsModal(); },
+  'avail-accept'(t) { acceptAvail(t.dataset.ids.split(',')); },
+  'avail-reject'(t) { rejectAvail(t.dataset.ids.split(',')); },
+  'avail-revoke'(t) { revokeAvail(t.dataset.ids.split(',')); },
+  'notice-hide'() { (data.requests || []).filter(r => r.status === 'pending').forEach(r => ui.noticeHidden.add(r.id)); swapsWaiting().forEach(w => ui.noticeHidden.add(w.id)); renderNotices(); },
   'req-approve'(t) { approveRequest(t.dataset.id); },
   'req-reject'(t) { rejectRequest(t.dataset.id); },
   async 'req-delete'(t) {
@@ -1560,7 +2611,10 @@ const actions = {
   'leave-edit'(t) { leaveModal(t.dataset.id); },
   async 'leave-del'(t) {
     const l = cfg().leaves.find(x => x.id === t.dataset.id);
-    if (!(await confirmBox('İzin silinsin mi?', esc(E.fullName(E.person(cfg(), l.personId))) + ': ' + E.fmtDate(l.from) + ' – ' + E.fmtDate(l.to), 'Sil', true))) return;
+    // Müsaitlik isteğinden doğan kayıtta istek de silinir; yoksa istek "Kabul" görünmeye devam eder.
+    const req = l.requestId && (data.requests || []).find(r => r.id === l.requestId && isAvail(r));
+    if (!(await confirmBox('İzin silinsin mi?', esc(E.fullName(E.person(cfg(), l.personId))) + ': ' + E.fmtDate(l.from) + ' – ' + E.fmtDate(l.to) + (req ? '<p>Bağlı müsaitlik isteği de silinecek.</p>' : ''), 'Sil', true))) return;
+    if (req) { const next = clone(cfg()); next.leaves = next.leaves.filter(x => x.id !== l.id); run(() => store.revokeRequests([req.id], next), 'İzin ve istek silindi').catch(() => { }); return; }
     saveCfg(c => { c.leaves = c.leaves.filter(x => x.id !== l.id); }, 'İzin silindi').catch(() => { });
   },
   'adj-add'(t) { adjModal(t.dataset.pid, t.dataset.post); },
@@ -1650,7 +2704,7 @@ const actions = {
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-act]');
   if (!t || t.tagName === 'SELECT' || !actions[t.dataset.act]) return;
-  if (t.closest('.modal') && !['lt-manage', 'lt-add', 'lt-add-ot', 'lt-del', 'lt-save', 'req-approve', 'req-reject', 'req-delete', 'req-cancel', 'leave-edit', 'leave-del'].includes(t.dataset.act)) return;
+  if (t.closest('.modal') && !['lt-manage', 'lt-add', 'lt-add-ot', 'lt-del', 'lt-save', 'req-approve', 'req-reject', 'req-delete', 'req-cancel', 'leave-edit', 'leave-del', 'avail-accept', 'avail-reject', 'avail-revoke', 'swap-open', 'swap-new', 'ics'].includes(t.dataset.act)) return;
   e.preventDefault();
   actions[t.dataset.act](t, e);
 });
@@ -1680,7 +2734,7 @@ document.addEventListener('submit', async e => {
   if (f.id === 'set-rules') {
     e.preventDefault();
     const fd = new FormData(f);
-    await saveCfg(c => { Object.assign(c.settings, { monthlyHours: fd.get('monthlyHours') === '' ? 0 : Math.max(0, +fd.get('monthlyHours') || 0), hoursStartMonth: fd.get('hoursStartMonth') || E.hoursStartOf(c), maxWeekend: fd.get('maxWeekend') === '' ? '' : +fd.get('maxWeekend'), noConsecutiveWeekends: !!fd.get('noConsecutiveWeekends'), balanceWeekends: !!fd.get('balanceWeekends') }); }, 'Kurallar kaydedildi; yeni çizelgelerde uygulanır').catch(() => { });
+    await saveCfg(c => { Object.assign(c.settings, { monthlyHours: +fd.get('monthlyHours') > 0 ? +fd.get('monthlyHours') : E.DEFAULT_MONTHLY_HOURS, monthlyHoursVersion: 1, hoursStartMonth: fd.get('hoursStartMonth') || E.hoursStartOf(c), maxWeekend: fd.get('maxWeekend') === '' ? '' : +fd.get('maxWeekend'), noConsecutiveWeekends: !!fd.get('noConsecutiveWeekends'), balanceWeekends: !!fd.get('balanceWeekends') }); }, 'Kurallar kaydedildi; yeni çizelgelerde uygulanır').catch(() => { });
   }
   if (f.id === 'hol-form') {
     e.preventDefault();
@@ -1725,8 +2779,7 @@ function finishStartup() {
     if (me.personId) ui.focus = me.personId;
     parseRoute();
     unsub = store.subscribe(d => {
-      /* Personel yalnızca kesinleşmiş çizelgeleri görür; taslaklar yöneticiye özeldir. */
-      if (!isAdmin()) Object.keys(d.schedules).forEach(k => { if (d.schedules[k].status !== 'final') delete d.schedules[k]; });
+      /* Personel taslakları da görür (büyük "kesinleşmedi" uyarısıyla); takvim dosyası ve bildirimler yalnızca kesinleşmişleri kullanır. */
       data = d; render(); finishStartup();
     }, e => { $('#view').innerHTML = '<div class="panel"><h2>Veriler okunamadı</h2><p class="err-msg">' + esc(e.message) + '</p></div>'; finishStartup(); });
   });

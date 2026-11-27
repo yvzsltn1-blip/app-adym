@@ -22,10 +22,12 @@ test('240 hours buy ten shifts; one approved release debits 24 once and credits 
   const s = E.emptySchedule(ym); s.status = 'final';
   for (const d of [0, 4, 8, 12, 16, 20, 24]) E.setDayList(s, 'enf', d, [pid]);
   const schedules = { [ym]: s };
+  const transfer = () => { cfg.overtimeAdjustments = cfg.overtimeAdjustments.filter(a => a.source !== 'month').concat(E.settlementRecords(E.monthSettlement(cfg, schedules, ym))); };
+  transfer();
   const before = E.overtimeLedger(cfg, schedules, pid);
   const replacementBefore = E.overtimeLedger(cfg, schedules, replacement).balance;
-  assert.equal(before.balance, 240);
-  assert.equal(before.balance / before.dayHours, 10);
+  // 7 nöbet = 168 saat; Aralık 2026 yasal süresi 23 iş günü × 8 = 184 saat → −16.
+  assert.equal(before.balance, 240 - 16);
   const leave = { id: 'l1', personId: pid, type: 'mesai', from: ym + '-13', to: ym + '-13' };
   Object.assign(leave, E.overtimeRelease(cfg, schedules, leave));
   assert.deepEqual(leave.releasedDates, [ym + '-13']);
@@ -33,11 +35,16 @@ test('240 hours buy ten shifts; one approved release debits 24 once and credits 
   cfg.leaves.push(leave);
   const plan = E.coverLeave(cfg, schedules, pid, leave.from, leave.to, { picks: { [ym + '|12|enf']: replacement }, leaveId: leave.id, type: leave.type });
   Object.assign(schedules, plan.schedules);
-  assert.equal(E.overtimeLedger(cfg, schedules, pid).balance, 216);
+  assert.equal(E.overtimeLedger(cfg, schedules, pid).balance, before.balance - 24);
+  assert.equal(E.overtimeLedger(cfg, schedules, replacement).balance, replacementBefore, 'çizelge değişikliği yeniden aktarılana kadar yazılmaz');
+  assert.ok(E.monthSettlement(cfg, schedules, ym).stale, 'aktarımdan sonra değişen çizelge işaretlenir');
+  transfer();
+  assert.ok(!E.monthSettlement(cfg, schedules, ym).stale);
+  assert.equal(E.overtimeLedger(cfg, schedules, pid).balance, before.balance - 24);
   assert.equal(E.overtimeLedger(cfg, schedules, replacement).balance, replacementBefore + 24);
   assert.equal(E.hoursTarget(cfg, E.person(cfg, pid), ym), 144);
   assert.ok(E.dayList(schedules[ym], 'enf', 12).includes(replacement));
-  assert.equal(E.overtimeLedger(cfg, {}, pid).balance, 216);
+  assert.equal(E.overtimeLedger(cfg, {}, pid).balance, before.balance - 24, 'aktarılan ay çizelgeden bağımsız saklanır');
 });
 
 test('manual balances never alter generation; repeated generation keeps approved days', () => {

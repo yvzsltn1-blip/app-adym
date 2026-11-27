@@ -55,7 +55,9 @@ test('approval counts unique shift dates, subtracts target and rounds complete d
   const v={...documentDefaults(cfg,ym),divisor:'8',chief:'A & B <C>'};
   const html=buildDocument('approval',cfg,{[ym]:s},ym,v);
   const stats=E.monthHours(cfg,s,ym).find(r=>r.person.id===pid);
-  assert.ok(html.includes('<td>'+Math.floor(Math.max(0,stats.hours-stats.target)/8)+'</td>'));
+  // 8 nöbet = 192 saat − Aralık yasal süresi 184 saat = 8 saat → 1 gün
+  assert.equal(Math.floor(Math.max(0,stats.hours-E.requiredHours(cfg,E.person(cfg,pid),ym))/8), 1);
+  assert.ok(html.includes('<td>1</td>'));
   assert.ok(html.includes('A &amp; B &lt;C&gt;'));
   assert.equal(E.dayList(s,cfg.posts[0].id,0)[0],pid);
 });

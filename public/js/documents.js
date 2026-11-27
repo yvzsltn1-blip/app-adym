@@ -1,8 +1,9 @@
 import * as E from './engine.js';
 import { zip } from './xlsx.js';
+import { buildOvertime } from './overtime-form.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const labels = { signature: 'İmza ve devir teslim çizelgesi', leave: 'Fazla çalışma izin formu', approval: 'Fazla çalışma izin olur yazısı' };
+const labels = { signature: 'İmza ve devir teslim çizelgesi', leave: 'Fazla çalışma izin formu', approval: 'Fazla çalışma izin olur yazısı', overtime: 'Fazla çalışma / mesai bildirim formu' };
 export const documentCSS = `
   *{box-sizing:border-box} body{margin:0;color:#000;background:#fff;font:11pt 'Times New Roman',serif}
   .doc-page{width:180mm;min-height:265mm;margin:0 auto 20px;padding:5mm 0;background:white;color:black;line-height:1.3}
@@ -15,6 +16,15 @@ export const documentCSS = `
   @page approval{size:A4 portrait;margin:25mm}@page leave{size:A4 portrait;margin:10mm 14mm}
   .doc-footer{margin-top:24px;border-top:1px solid black;font-size:8pt;text-align:center;white-space:pre-wrap}
   .doc-signature td{height:23px;padding:2px 5px} .doc-signature th:nth-child(1){width:22%}.doc-signature th:nth-child(2){width:12%}.doc-signature th:nth-child(3){width:41%}
+  .doc-page-overtime{width:182mm;page:overtime;font:10.5pt Calibri,Arial,sans-serif;border:2px solid #000;padding:5mm 4mm 14mm;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .doc-page-overtime h2{font-family:Calibri,Arial,sans-serif;margin:0 0 10px}.doc-page-overtime h2+h2{font-size:14pt;margin-bottom:14px}
+  .doc-page-overtime table{margin:0}.doc-page-overtime td,.doc-page-overtime th{border:2px solid #000;padding:4px 5px;vertical-align:middle;height:26px}
+  .doc-ot-info{table-layout:auto}.doc-ot-info th{text-align:left}.doc-overtime td{white-space:nowrap}.doc-overtime td:nth-child(4){white-space:pre-wrap}.doc-ot-info td:first-child{background:#f8f9fa;font-weight:bold}
+  .doc-overtime thead tr:first-child th{color:#a61c1c;text-align:left;border-top:0}.doc-overtime thead tr+tr th{background:#a61c1c;color:#fff}
+  .doc-overtime td{background:#f2f4f7;text-align:center}.doc-overtime td:nth-child(4){text-align:left}
+  .doc-overtime td.doc-ot-total,.doc-overtime .doc-ot-total+td{background:#e9ecef;font-weight:bold}.doc-overtime td.doc-ot-total{text-align:right}
+  .doc-page-overtime .doc-ot-sign{margin-top:18px}.doc-page-overtime .doc-ot-sign td{border:0;text-align:center;height:24px}.doc-ot-sign tr:first-child td{font-weight:bold}.doc-ot-sign tr:nth-child(3) td:first-child{text-align:left}.doc-ot-sign tr:last-child td{font-weight:bold}
+  @page overtime{size:A4 portrait;margin:12mm}
   @page{size:A4 portrait;margin:15mm} @media print{.doc-page{width:auto;min-height:0;margin:0;padding:0;break-after:page}.doc-page:last-child{break-after:auto}tr{break-inside:avoid}thead{display:table-header-group}}
 `;
 
@@ -23,14 +33,17 @@ export function documentDefaults(cfg, ym) {
   return { org: cfg.settings?.org || 'TRABZON İL AFET VE ACİL DURUM MÜDÜRLÜĞÜ', unit: 'Haberleşme Birimi', branch: 'Hukuk Birimi',
     chief: signers[0]?.name || 'Recep ÇAPKIN', chiefTitle: signers[0]?.title || 'Şube Müdürü', deputy: 'Ender Ahmet PERVANLAR', director: signers[1]?.name || 'Mustafa HÜSEYİNPAŞAOĞLU',
     directorTitle: signers[1]?.title || 'İl Afet ve Acil Durum Müdürü', time: '08:00', divisor: '8', year: ym.slice(0, 4), number: '77892859-903.05-',
-    service: '', registry: '', phone: '', totalDays: '', days: '', remaining: '', from: '', returnDate: '', approvalDate: '', footer: '' };
+    service: '', registry: '', phone: '', totalDays: '', days: '', remaining: '', from: '', returnDate: '', approvalDate: '', footer: '',
+    governorate: 'TRABZON VALİLİĞİ', directorate: 'İl Afet ve Acil Durum Müdürlüğü', otType: 'İzin', formDate: '' };
 }
 const sign = (name, title, lead = '', gap = true) => `<div class="doc-sign">${esc(lead)}${lead ? (gap ? '<br><br>' : '<br>') : ''}${esc(name || '……………………')}<br>${esc(title)}</div>`;
 const para = text => `<p>${esc(text)}</p>`;
 const row = cells => '<tr>' + cells.map(v => '<td>' + esc(v) + '</td>').join('') + '</tr>';
 const titleOf = p => p?.title || p?.job || '……………………';
 
-export function buildDocument(kind, cfg, schedules, ym, v, personId) {
+/* callouts: acil çağrı kayıtları. Fazla çalışma / mesai bildirim formunda v.calloutIds ile seçilen "Ücret" kayıtları satır olur;
+   olur yazısında ayın yalnızca "Fazla mesai" kararı verilen acil çağrı saatleri fazla çalışmaya eklenir. */
+export function buildDocument(kind, cfg, schedules, ym, v, personId, callouts = []) {
   const p = E.person(cfg, personId), name = p ? E.fullName(p) : '……………………';
   if (kind === 'signature') {
     const pages = [], sched = schedules[ym];
@@ -45,11 +58,12 @@ export function buildDocument(kind, cfg, schedules, ym, v, personId) {
     }
     return pages.join('');
   }
+  if (kind === 'overtime') { const ids = v.calloutIds || []; return buildOvertime(cfg, schedules, ym, v, personId, (callouts || []).filter(c => c.personId === personId && ids.includes(c.id))); }
   if (kind === 'approval') {
-    const stats = E.monthHours(cfg, schedules[ym], ym);
+    const stats = E.monthHours(cfg, schedules[ym], ym).map(r => ({ ...r, over: E.monthOvertime(cfg, schedules[ym], ym, r.person.id, callouts).diff }));
     const divisor = Number(v.divisor) > 0 ? Number(v.divisor) : 8;
-    const chosen = Array.isArray(v.personIds) ? cfg.people.filter(p => v.personIds.includes(p.id)).map(person => stats.find(r => r.person.id === person.id) || {person,hours:0,target:0}) : stats.filter(r => r.shifts);
-    const rows = chosen.map((r, i) => row([i + 1, E.fullName(r.person), titleOf(r.person), Math.floor(Math.max(0, r.hours - r.target) / divisor)]).replace('<tr>', '<tr data-person-id="' + esc(r.person.id) + '">')).join('');
+    const chosen = Array.isArray(v.personIds) ? cfg.people.filter(p => v.personIds.includes(p.id)).map(person => stats.find(r => r.person.id === person.id) || {person,hours:0,over:E.monthOvertime(cfg, schedules[ym], ym, person.id, callouts).diff}) : stats.filter(r => r.shifts);
+    const rows = chosen.map((r, i) => row([i + 1, E.fullName(r.person), titleOf(r.person), Math.floor(Math.max(0, r.over) / divisor)]).replace('<tr>', '<tr data-person-id="' + esc(r.person.id) + '">')).join('');
     return `<section class="doc-page"><h2>${esc(v.org)} ${esc(v.unit.toLocaleUpperCase('tr'))} FAZLA ÇALIŞMA YAPAN PERSONEL ÇİZELGESİ</h2>${para(E.monthLabel(ym))}<table><thead><tr><th style="width:8%">S.NO</th><th>ADI SOYADI</th><th>UNVANI</th><th>FAZLA ÇALIŞMA NEDENİYLE HAK EDİLEN İZİN GÜN SAYISI</th></tr></thead><tbody>${rows || row(['', '', '', ''])}</tbody></table>${para(`Yukarıda adı, soyadı ve unvanı yazılı personelin ${E.monthLabel(ym)} döneminde acil durum ve diğer görevlendirmelerde yapmış oldukları çalışmalardan dolayı ortaya çıkan fazla çalışma süreleri her ${divisor} saate bir gün olacak şekilde hesaplanmıştır.`)}${para('Bu nedenle; yürütülen hizmetler aksamayacak şekilde uygun görülecek süre ve zamanlarda, hizalarında yazılı günlerin adı geçenlere izin olarak verilmesini olurlarınıza arz ederim.')}${sign(v.chief, v.chiefTitle)}${sign(v.deputy, 'Müdür Yardımcısı', 'Uygun görüşle arz ederim.')}${sign(v.director, v.directorTitle, 'OLUR\n' + (v.approvalDate ? E.fmtDate(v.approvalDate) : '… / … / ' + v.year))}</section>`;
   }
   const date = v.from ? E.fmtDate(v.from) : '… / … / ' + v.year;
@@ -59,7 +73,7 @@ export function buildDocument(kind, cfg, schedules, ym, v, personId) {
 // Export only text and table structure; edited/pasted HTML is never embedded in Office files.
 export function readBlocks(root) {
   return [...root.children].flatMap(el => {
-    if (el.tagName === 'TABLE') return [{ type: 'table', rows: [...el.rows].map(r => [...r.cells].map(c => c.innerText ?? c.textContent)) }];
+    if (el.tagName === 'TABLE') return [{ type: 'table', rows: [...el.rows].map(r => [...r.cells].map(c => c.innerText ?? c.textContent)), ...(el.className ? { cls: el.className } : {}) }];
     if (el.tagName === 'SECTION') return readBlocks(el).concat({ type: 'break' });
     const position = ['right','left','center'].find(p => el.classList.contains('doc-sign-' + p));
     return [{ type: el.tagName === 'H2' ? 'heading' : 'paragraph', text: el.innerText ?? el.textContent, center: el.classList.contains('doc-sign') || el.classList.contains('doc-footer'), ...(position ? {signPosition:position} : {}) }];
@@ -69,8 +83,8 @@ export function readBlocks(root) {
 // Old saved drafts had no placement metadata. Correct layout without replacing their text.
 export function applyDocumentLayout(root, kind) {
   root.querySelectorAll('.doc-page').forEach(page => {
-    page.classList.remove('doc-page-approval','doc-page-leave');
-    if (kind === 'approval' || kind === 'leave') page.classList.add('doc-page-' + kind);
+    page.classList.remove('doc-page-approval','doc-page-leave','doc-page-overtime');
+    if (kind === 'approval' || kind === 'leave' || kind === 'overtime') page.classList.add('doc-page-' + kind);
     const signs = [...page.querySelectorAll('.doc-sign')];
     const positions = kind === 'signature' ? ['center'] : ['right','left','center'];
     signs.forEach((el,i) => { el.classList.remove('doc-sign-right','doc-sign-left','doc-sign-center'); el.classList.add('doc-sign-' + (positions[i] || 'center')); });
@@ -113,4 +127,5 @@ export function signatureXlsx(blocks) {
   ]);
 }
 
+export { overtimeXlsx } from './overtime-form.js';
 export { openDocuments } from './document-editor.js';

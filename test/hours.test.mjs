@@ -69,9 +69,11 @@ check(E.minShifts(r.cfg, E.person(r.cfg, 'p_gulden'), '2026-12') === 6, 'Gülden
   check(!L0.months.some(m => m.ym === '2026-11'), 'kural öncesi Kasım bakiyeye girmemeli');
   check(!E.validate(cfg, sc, '2026-11').some(i => /mesai/.test(i.msg)), 'Kasım için mesai uyarısı çıkmamalı');
   sc['2026-12'].status = 'final';
+  check(!E.overtimeLedger(cfg, sc, 'p_zeynep').months.length, 'kesinleşen ay aktarılmadan bakiyeye girmemeli');
+  cfg.overtimeAdjustments = E.settlementRecords(E.monthSettlement(cfg, sc, '2026-12'));
   const row = E.monthHours(cfg, sc['2026-12'], '2026-12').find(r => r.person.id === 'p_zeynep');
   const L1 = E.overtimeLedger(cfg, sc, 'p_zeynep');
-  check(Math.abs(L1.earned - L0.earned - (row.hours - 168)) < 1e-9, 'kesinleşen ayın farkı bakiyeye eklenmeli');
+  check(Math.abs(L1.earned - L0.earned - (row.hours - E.requiredHours(cfg, E.person(cfg, 'p_zeynep'), '2026-12'))) < 1e-9, 'kesinleşen ayın yasal süreye (iş günü × 8) göre farkı bakiyeye eklenmeli');
   /* 2027-01-04..05 (Pzt-Sal) = 2 iş günü → 16 saat */
   cfg.leaves = [{ id: 'm1', personId: 'p_zeynep', type: 'mesai', from: '2027-01-04', to: '2027-01-05' }];
   const L2 = E.overtimeLedger(cfg, sc, 'p_zeynep');
