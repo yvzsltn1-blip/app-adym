@@ -5,7 +5,10 @@
      Firebase istemci tarafında başka bir kullanıcının şifresini doğrudan değiştiremediğinden, yöneticinin
      belirlediği şifreler yalnızca yöneticinin okuyabildiği "secrets" koleksiyonunda saklanır; şifre
      değiştirme ve silme bu şifreyle ikincil örnekte oturum açılarak yapılır.
-   - Deneme modu (?demo): tüm veri bu tarayıcının localStorage'ında tutulur. Kurulum yapmadan denemek içindir. */
+   - Deneme modu (?demo): Firebase'e hiç bağlanılmaz; veri bu tarayıcının localStorage'ında tutulur ve son
+     değişiklikten DEMO_TTL_HOURS saat sonra kendiliğinden silinir. Oturum sekmeye özeldir (sessionStorage), böylece
+     iki sekmede aynı veriyle biri yönetici biri personel olarak denenebilir. İlk açılışta örnek veri ve hazır
+     deneme hesapları (DEMO_ACCOUNTS) oluşur. */
 
 import * as E from './engine.js';
 
@@ -201,7 +204,11 @@ async function firebaseStore() {
     },
     async deleteSwap(id) { try { await F.deleteDoc(ref('swaps', id)); } catch (e) { throw friendly(e); } },
     /* ---- Acil çağrılar (onaysız kayıt) ---- */
-    async createCallout(c) { try { await F.addDoc(F.collection(db, 'callouts'), clean({ ...c, uid: me.uid, by: me.displayName || '', createdAt: Date.now() })); } catch (e) { throw friendly(e); } },
+    async createCallout(c) {
+      if (!['izin', 'ucret'].includes(c && c.pay)) throw new Error('Karşılığını seçin: Fazla mesai ya da Ücret.');
+      const now = Date.now(), admin = me && me.role !== 'user';
+      try { await F.addDoc(F.collection(db, 'callouts'), clean({ ...c, uid: me.uid, by: me.displayName || '', createdAt: now, ...(admin ? { payBy: me.displayName || '', payAt: now } : {}) })); } catch (e) { throw friendly(e); }
+    },
     async deleteCallout(id) { try { await F.deleteDoc(ref('callouts', id)); } catch (e) { throw friendly(e); } },
     /* Yönetici acil çağrının karşılığını belirler: 'izin' (fazla mesai bakiyesi) ya da 'ucret'. */
     async setCalloutPay(id, pay) { try { await F.updateDoc(ref('callouts', id), { pay, payBy: me.displayName || '', payAt: Date.now() }); } catch (e) { throw friendly(e); } },
@@ -357,13 +364,46 @@ async function firebaseStore() {
   return store;
 }
 
-/* ================= Deneme modu (localStorage) ================= */
+/* ================= Deneme modu (süreli localStorage) ================= */
+export const DEMO_TTL_HOURS = 6;
+export const DEMO_ACCOUNTS = [
+  { username: 'yonetici@deneme.local', password: 'deneme', displayName: 'Deneme Yönetici', role: 'super', personId: '' },
+  { username: 'gulden.genc', password: 'deneme', displayName: 'Gülden Genç', role: 'user', personId: 'p_gulden' },
+  { username: 'mehmet.ali.tomar', password: 'deneme', displayName: 'Mehmet Ali Tomar', role: 'user', personId: 'p_mehmet' },
+  { username: 'kutay.zengin', password: 'deneme', displayName: 'Kutay Zengin', role: 'user', personId: 'p_kutay' },
+  { username: 'omer.faruk.tuncer', password: 'deneme', displayName: 'Ömer Faruk Tuncer', role: 'user', personId: 'p_omer' },
+  { username: 'zeynep.elfatkuyu', password: 'deneme', displayName: 'Zeynep Elfatkuyu', role: 'user', personId: 'p_zeynep' },
+  { username: 'ismail.sirin', password: 'deneme', displayName: 'İsmail Şirin', role: 'user', personId: 'p_ismail' }
+];
+function demoSeed() {
+  return {
+    config: E.defaultConfig(), schedules: { '2026-11': E.sampleNovember() }, requests: [],
+    users: DEMO_ACCOUNTS.map((a, i) => ({ uid: 'u' + i, username: loginKey(a.username), email: isEmail(a.username) ? loginKey(a.username) : undefined, password: a.password, displayName: a.displayName, role: a.role, active: true, personId: a.personId }))
+  };
+}
 function demoStore() {
-  const KEY = 'nobet-demo-v1', SKEY = 'nobet-demo-session';
-  const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || null; } catch (e) { return null; } };
+  const KEY = 'nobet-demo-v3', SKEY = 'nobet-demo-session', TTL = DEMO_TTL_HOURS * 3600e3;
+  // Eski sürümün süresiz deneme verisini temizle.
+  try { localStorage.removeItem('nobet-demo-v1'); localStorage.removeItem('nobet-demo-v2'); } catch (e) { /* yok say */ }
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ expiresAt: Date.now() + TTL, db })); } catch (e) { /* yok say */ } };
+  const load = () => {
+    try {
+      const w = JSON.parse(localStorage.getItem(KEY));
+      if (w && w.db && w.expiresAt > Date.now()) return w.db;
+      localStorage.removeItem(KEY);
+    } catch (e) { /* yok say */ }
+    return null;
+  };
   let db = load();
+  if (!db) { db = clean(demoSeed()); save(); }
   const listeners = new Set(), authCbs = new Set();
-  const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { /* yok say */ } listeners.forEach(f => f()); };
+  const persist = () => { save(); listeners.forEach(f => f()); };
+  // Başka sekmedeki değişiklikleri (ör. personel talebi) bu sekmeye yansıt.
+  if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('storage', e => {
+    if (e.key !== KEY) return;
+    db = load() || clean(demoSeed());
+    listeners.forEach(f => f());
+  });
   const sess = () => { try { return sessionStorage.getItem(SKEY); } catch (e) { return null; } };
   const setSess = v => { try { v ? sessionStorage.setItem(SKEY, v) : sessionStorage.removeItem(SKEY); } catch (e) { /* yok say */ } };
   const meOf = uid => { const u = db && db.users.find(x => x.uid === uid && x.active !== false); return u ? { uid: u.uid, username: u.username, displayName: u.displayName, role: u.role, personId: u.personId, seenAt: u.seenAt || 0 } : null; };
@@ -474,7 +514,7 @@ function demoStore() {
       Object.assign(r, clean(f)); persist(); return wait();
     },
     async deleteRequest(id) { db.requests = db.requests.filter(r => r.id !== id); persist(); return wait(); },
-    async markSeen(at) { const u = db.users.find(x => x.uid === sess()); if (u) { u.seenAt = at; try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { /* yok say */ } } },
+    async markSeen(at) { const u = db.users.find(x => x.uid === sess()); if (u) { u.seenAt = at; save(); } },
     async createSwap(w) { (db.swaps = db.swaps || []).push({ ...clean(w), id: 'w' + Date.now(), fromUid: sess(), status: 'peer', createdAt: Date.now() }); persist(); return wait(); },
     async answerSwap(id, accept, peerNote) {
       const w = (db.swaps || []).find(x => x.id === id);
@@ -492,7 +532,9 @@ function demoStore() {
       const m = meOf(sess());
       if (!m || (m.role === 'user' && c.personId !== m.personId)) return err('Yalnızca kendi adınıza acil çağrı kaydedebilirsiniz.');
       if (!E.calloutValid(c)) return err('Geçerli bir saat aralığı girin.');
-      (db.callouts = db.callouts || []).push({ ...clean(c), id: 'c' + Date.now(), uid: m.uid, by: m.displayName || '', createdAt: Date.now() }); persist(); return wait();
+      if (!['izin', 'ucret'].includes(c.pay)) return err('Karşılığını seçin: Fazla mesai ya da Ücret.');
+      const now = Date.now(), admin = m.role !== 'user';
+      (db.callouts = db.callouts || []).push({ ...clean(c), id: 'c' + now, uid: m.uid, by: m.displayName || '', createdAt: now, ...(admin ? { payBy: m.displayName || '', payAt: now } : {}) }); persist(); return wait();
     },
     async deleteCallout(id) { db.callouts = (db.callouts || []).filter(x => x.id !== id); persist(); return wait(); },
     async setCalloutPay(id, pay) {
@@ -501,7 +543,7 @@ function demoStore() {
       if (!x || !['izin', 'ucret'].includes(pay)) return err('Kayıt bulunamadı.');
       Object.assign(x, { pay, payBy: m.displayName || '', payAt: Date.now() }); persist(); return wait();
     },
-    resetDemo() { try { localStorage.removeItem(KEY); } catch (e) { /* yok say */ } setSess(null); db = null; }
+    resetDemo() { setSess(null); db = clean(demoSeed()); save(); fireAuth(); }
   };
 }
 

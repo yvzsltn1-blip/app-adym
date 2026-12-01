@@ -307,6 +307,17 @@ export function calloutValid(c) { const h = calloutHours(c); return h > 0 && h <
 export const CALLOUT_PAY = { izin: 'Fazla mesai', ucret: 'Ücret' };
 export function calloutPay(c) { return c && (c.pay === 'izin' || c.pay === 'ucret') ? c.pay : ''; }
 export function paidCallouts(callouts, pid) { return personCallouts(callouts, pid).filter(c => calloutPay(c) === 'ucret'); }
+/* Acil çağrı saatlerini takvim günlerine böler: 22:00 → 08:00 ise ilk güne 2, ertesi güne 8 saat. */
+export function calloutDayHours(c) {
+  const s = stampMs(c && c.start), e = stampMs(c && c.end), out = [];
+  if (!(e > s)) return out;
+  for (let t = s; t < e;) {
+    const d = new Date(t), next = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1), to = Math.min(next, e);
+    out.push({ date: d.toISOString().slice(0, 10), hours: Math.round((to - t) / 36e5 * 100) / 100 });
+    t = to;
+  }
+  return out;
+}
 /* Kişinin acil çağrıları, en yeni önce. */
 export function personCallouts(callouts, pid) {
   return (callouts || []).filter(c => c && c.personId === pid && calloutValid(c)).sort((a, b) => String(b.start).localeCompare(String(a.start)) || (b.createdAt || 0) - (a.createdAt || 0));

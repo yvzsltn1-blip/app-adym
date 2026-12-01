@@ -48,7 +48,11 @@
 ```
 py -m http.server 8765 --directory public
 ```
-Sonra http://127.0.0.1:8765/?demo adresini açın. Deneme modunda veriler yalnızca o tarayıcıda saklanır.
+Sonra http://127.0.0.1:8765/?demo adresini açın (canlıda: https://afetlere.web.app/?demo). Deneme modu Firebase'e
+hiç bağlanmaz; veriler yalnızca o tarayıcıda tutulur ve son değişiklikten 6 saat sonra silinir. Hazır hesaplar
+(hepsinin şifresi `deneme`): `yonetici@deneme.local` (baş yönetici) ve altı personelin her biri için bir hesap
+(`gulden.genc`, `mehmet.ali.tomar`, `kutay.zengin`, `omer.faruk.tuncer`, `zeynep.elfatkuyu`, `ismail.sirin`).
+Giriş ekranında isme tıklamak doğrudan o hesapla giriş yapar. İki sekmede biri yönetici biri personel olarak aynı veriyle deneyebilirsiniz.
 
 Motor testi: `node test/engine.test.mjs`
 

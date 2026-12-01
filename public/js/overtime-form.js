@@ -1,7 +1,7 @@
 /* Fazla Çalışma / Mesai Bildirim Formu.
    Kurumun Excel formuyla aynı düzen: personel bilgileri, tarih-saat aralığı tablosu, toplam süre, beyan ve onay.
-   Bu form ücret içindir: satırlar yalnızca yöneticinin "Ücret" kararı verdiği acil çağrı kayıtlarından doldurulur.
-   Fazla mesai (izin) olarak bakiyeye yazılan çalışmalar ve nöbetler bu forma girmez.
+   Satırlar seçilen acil çağrı kayıtlarından doldurulur: hem "Fazla mesai" (Fazla Çalışma İzni) hem "Ücret"
+   karşılıklı kayıtlar girer; "Fazla Çalışma İzin/ Ücret" sütununda hangisi olduğu yazılır. Nöbetler bu forma girmez.
    Önizlemede düzenlenebilir, Excel'e düzenlenmiş hali aktarılır. */
 import * as E from './engine.js';
 import { zip } from './xlsx.js';
@@ -57,17 +57,18 @@ export function overtimeRows(cfg, schedules, ym, personId, v = {}) {
 }
 
 /* Acil çağrı satırları: [başlangıç, bitiş, tanım, izin/ücret, saat]. */
+const PAY_TEXT = { izin: 'Fazla Çalışma İzni', ucret: 'Ücret' };
 const isoStamp = s => { const [date, time] = String(s).split('T'); return stamp(date, time); };
 export function calloutRows(callouts, v = {}) {
   return (callouts || []).filter(E.calloutValid).slice().sort((a, b) => String(a.start).localeCompare(String(b.start)))
-    .map(c => [isoStamp(c.start), isoStamp(c.end), 'Acil çağrı' + (c.note ? ' (' + c.note + ')' : ''), 'Ücret', fmtNum(E.calloutHours(c))]);
+    .map(c => [isoStamp(c.start), isoStamp(c.end), (c.note || '').trim() || 'Acil çağrı', PAY_TEXT[E.calloutPay(c)] || '', fmtNum(E.calloutHours(c))]);
 }
 const rowKey = r => { const m = /^(\d+)\.(\d+)\.(\d+) (\d\d):(\d\d)$/.exec(r[0]); return m ? m[3] + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0') + 'T' + m[4] + ':' + m[5] : r[0]; };
 
-/* callouts: forma eklenecek (seçilen) acil çağrı kayıtları; yalnızca "Ücret" kararı verilenler satır olur. */
+/* callouts: forma eklenecek (seçilen) acil çağrı kayıtları; karşılığı ne olursa olsun hepsi satır olur. */
 export function buildOvertime(cfg, schedules, ym, v, personId, callouts = []) {
   const p = E.person(cfg, personId), name = p ? E.fullName(p) : '';
-  const data = calloutRows((callouts || []).filter(c => E.calloutPay(c) === 'ucret'), v).sort((a, b) => rowKey(a).localeCompare(rowKey(b)));
+  const data = calloutRows(callouts || [], v).sort((a, b) => rowKey(a).localeCompare(rowKey(b)));
   while (data.length < 3) data.push(['', '', '', '', '']);
   const total = data.reduce((a, r) => a + (parseHours(r[4]) || 0), 0);
   const td = (x, cls = '') => '<td' + (cls ? ' class="' + cls + '"' : '') + '>' + esc(x) + '</td>';

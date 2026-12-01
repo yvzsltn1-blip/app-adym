@@ -1,5 +1,5 @@
 import * as E from './engine.js';
-import { createStore, normalizeUsername } from './store.js';
+import { createStore, normalizeUsername, DEMO_ACCOUNTS, DEMO_TTL_HOURS } from './store.js';
 import { buildXlsx } from './xlsx.js';
 import { pngBlob, pdfBlob, drawSchedule } from './export.js';
 import { openDocuments } from './documents.js';
@@ -139,7 +139,11 @@ function renderLogin(setupNeeded, errMsg) {
       '<button class="btn primary block">Giriş yap</button></form>' +
       '<p class="muted small">Hesabınız yoksa veya şifrenizi unuttuysanız yöneticinize başvurun. <button class="link" id="forgot">Yönetici şifremi unuttum</button></p>') +
     '<p class="err-msg" ' + (errMsg ? '' : 'hidden') + '>' + esc(errMsg || '') + '</p>' +
-    (demo ? '<p class="demo-note">Deneme modu: veriler yalnızca bu tarayıcıda saklanır.' + (setupNeeded ? '' : ' <button class="link" id="demo-reset">Deneme verisini sıfırla</button>') + '</p>' : '') +
+    (demo ? '<p class="demo-note">Deneme modu: gerçek hesaplara ve sunucuya dokunulmaz. Veriler yalnızca bu tarayıcıda tutulur ve son değişiklikten ' + DEMO_TTL_HOURS + ' saat sonra silinir.</p>' +
+      '<div class="demo-accounts"><b>Tıklayarak giriş yapın</b>' +
+      [['Yönetici', DEMO_ACCOUNTS.filter(a => a.role !== 'user')], ['Personel', DEMO_ACCOUNTS.filter(a => a.role === 'user')]].map(([t, list]) =>
+        '<div class="demo-group"><span>' + t + '</span><div>' + list.map(a => '<button type="button" class="btn sm" data-demo-user="' + esc(a.username) + '" title="' + esc(a.username) + ' · şifre: ' + esc(a.password) + '">' + esc(a.displayName) + '</button>').join('') + '</div></div>').join('') +
+      '<small>Tüm hesapların şifresi <code>deneme</code>.' + (setupNeeded ? '' : ' <button class="link" id="demo-reset">Deneme verisini sıfırla</button>') + '</small></div>' : '') +
     '</div>';
   $('#app').appendChild(box);
   if (installTools) $('.auth-card', box).appendChild(installTools);
@@ -166,7 +170,12 @@ function renderLogin(setupNeeded, errMsg) {
     try { await store.resetPassword(email); showErr(''); toast('Şifre sıfırlama bağlantısı ' + email + ' adresine gönderildi'); } catch (e) { showErr(e.message); }
   };
   const r = $('#demo-reset', box);
-  if (r) r.onclick = () => { store.resetDemo(); renderLogin(true); };
+  if (r) r.onclick = () => { store.resetDemo(); toast('Deneme verisi sıfırlandı'); };
+  box.querySelectorAll('[data-demo-user]').forEach(b => b.onclick = () => {
+    const a = DEMO_ACCOUNTS.find(x => x.username === b.dataset.demoUser), lf = $('#login-form', box);
+    if (!a || !lf) return;
+    $('[name=username]', lf).value = a.username; $('[name=password]', lf).value = a.password; lf.requestSubmit();
+  });
 }
 function field(label, input, hint) {
   return '<label class="field"><span>' + label + '</span>' + input + (hint ? '<small>' + hint + '</small>' : '') + '</label>';
@@ -190,7 +199,7 @@ function shell() {
     '<button class="icon-btn bell-btn" data-act="inbox" aria-label="Bildirimler" title="Bildirimler">' + ic('bell') + '<b class="badge" id="bell-n" hidden></b></button>' +
     '<button class="me-btn" data-act="account">' + ic('user') + '<span>' + esc(me.displayName || me.username) + '</span>' + (isAdmin() ? '<em>' + ROLE_LABEL[me.role] + '</em>' : '') + '</button>' +
     '</div></header>' +
-    (store.mode === 'demo' ? '<div class="demo-bar">Deneme modu — veriler yalnızca bu tarayıcıda. Gerçek kullanım için adresin sonundaki <code>?demo</code> kısmını kaldırın.</div>' : '') +
+    (store.mode === 'demo' ? '<div class="demo-bar">Deneme modu — veriler geçicidir, son değişiklikten ' + DEMO_TTL_HOURS + ' saat sonra silinir. Gerçek kullanım için adresin sonundaki <code>?demo</code> kısmını kaldırın.</div>' : '') +
     '<main id="view"></main>';
   if (installTools) $('.top-in').insertBefore(installTools, $('.bell-btn'));
 }
@@ -365,7 +374,7 @@ function restBox() {
 function dayInfo(ym, sched, d) {
   const c = cfg(), date = E.dateOf(ym, d), wd = E.weekdayOf(date), hol = E.holidayOn(c, date);
   const away = (c.people || []).filter(p => p.active !== false && (p.posts || []).length && E.leaveOn(c, p.id, date));
-  const hit = !!ui.focus && ((c.posts || []).some(pst => sched && E.dayList(sched, pst.id, d).includes(ui.focus)) || away.some(p => p.id === ui.focus));
+  const hit = !!ui.focus && ((c.posts || []).some(pst => sched && E.dayList(sched, pst.id, d).includes(ui.focus)));
   return { date, wd, hol, away, hit };
 }
 function slotsHtml(ym, sched, d) {
@@ -991,20 +1000,20 @@ const calloutSpan = c => E.fmtDate(c.start.slice(0, 10)) + ' ' + c.start.slice(1
 /* Acil çağrılmalar listesi (personelde kendi kayıtları; yönetici tüm personel). */
 function calloutsPanel(list, showName) {
   const c = cfg(), sum = k => list.filter(x => E.calloutPay(x) === k).reduce((a, x) => a + E.calloutHours(x), 0);
-  let h = '<section class="panel callouts-panel"><h2>' + ic('alert') + 'Acil çağrılmalar</h2>';
-  if (!list.length) return h + '<p class="muted">' + (showName ? 'Henüz acil çağrı kaydı yok.' : 'Nöbet dışında çağrıldığınızda Çizelge\'de o güne dokunup <b>Acil çağrı</b> ile çalıştığınız saatleri kaydedin.') + '</p></section>';
+  let h = '<section class="panel callouts-panel"><div class="panel-head"><h2>' + ic('alert') + 'Acil çağrılmalar</h2>' + (showName && isAdmin() ? '<button class="btn sm" data-act="callout-add">' + ic('plus') + 'Acil çağrı ekle</button>' : '') + '</div>';
+  if (!list.length) return h + '<p class="muted">' + (showName ? 'Henüz acil çağrı kaydı yok. <b>Acil çağrı ekle</b> ile personel adına kayıt açabilirsiniz.' : 'Nöbet dışında çağrıldığınızda Çizelge\'de o güne dokunup <b>Acil çağrı</b> ile çalıştığınız saatleri kaydedin.') + '</p></section>';
   const pending = list.filter(x => !E.calloutPay(x)).length;
-  // Karşılık: yönetici her kayıt için "Fazla mesai" (bakiyeye) ya da "Ücret" (bildirim formuna) seçer.
+  // Karşılık: kayıt açılırken seçilir (zorunlu); yönetici sonradan değiştirebilir.
   const payCell = x => {
     const k = E.calloutPay(x);
     if (isAdmin()) return '<span class="seg-tabs sm" role="group" aria-label="Karşılığı">' + Object.keys(E.CALLOUT_PAY).map(v => '<button type="button" class="' + (k === v ? 'on' : '') + '" data-act="callout-pay" data-id="' + esc(x.id) + '" data-pay="' + v + '" aria-pressed="' + (k === v) + '">' + E.CALLOUT_PAY[v] + '</button>').join('') + '</span>';
-    return k ? '<span class="pay-tag ' + k + '">' + E.CALLOUT_PAY[k] + '</span>' : '<span class="pay-tag wait">Karar bekliyor</span>';
+    return k ? '<span class="pay-tag ' + k + '">' + E.CALLOUT_PAY[k] + '</span>' : '<span class="pay-tag wait">Seçilmemiş</span>';
   };
-  h += (isAdmin() && pending ? '<p class="cap-note">' + ic('alert') + '<span><b>' + pending + '</b> acil çağrı için karar bekleniyor. Karar verilene kadar ne bakiyeye ne ücrete yazılır.</span></p>' : '') +
-    '<div class="tbl-wrap"><table class="tbl"><thead><tr>' + (showName ? '<th>Personel</th>' : '') + '<th>Çalışılan aralık</th><th>Süre</th><th>Açıklama</th><th title="Yönetici belirler: Fazla mesai bakiyeye eklenir, Ücret bildirim formuna girer">Karşılığı</th><th></th></tr></thead><tbody>' +
+  h += (isAdmin() && pending ? '<p class="cap-note">' + ic('alert') + '<span><b>' + pending + '</b> eski acil çağrı kaydının karşılığı seçilmemiş. Seçilene kadar ne bakiyeye ne ücrete yazılır.</span></p>' : '') +
+    '<div class="tbl-wrap"><table class="tbl"><thead><tr>' + (showName ? '<th>Personel</th>' : '') + '<th>Çalışılan aralık</th><th>Süre</th><th>Açıklama</th><th title="Kayıtta seçilir: Fazla mesai bakiyeye eklenir, Ücret puantaja ve bildirim formuna girer">Karşılığı</th><th></th></tr></thead><tbody>' +
     list.map(x => '<tr>' + (showName ? '<td>' + pname(E.person(c, x.personId)) + '</td>' : '') + '<td>' + calloutSpan(x) + '</td><td class="n">' + hrsTxt(E.calloutHours(x)) + '</td><td>' + esc(x.note || '') + '</td><td>' + payCell(x) + '</td>' +
-      '<td class="n">' + (isAdmin() || (x.uid === me.uid && !E.calloutPay(x)) ? '<button class="icon-btn" data-act="callout-del" data-id="' + esc(x.id) + '" title="Kaydı sil" aria-label="Acil çağrı kaydını sil">' + ic('trash') + '</button>' : '') + '</td></tr>').join('') +
-    '</tbody></table></div><p class="note">Fazla mesai: ' + hrsTxt(sum('izin')) + ' · Ücret: ' + hrsTxt(sum('ucret')) + (pending ? ' · Karar bekleyen: ' + pending + ' kayıt' : '') + '. Karşılığına yönetici karar verir: <b>Fazla mesai</b> seçilen saatler fazla mesai bakiyesine eklenir; <b>Ücret</b> seçilenler bakiyede görünmez, Belgeler → <b>Fazla çalışma / mesai bildirim formu</b>\'na eklenir. Acil çağrılar çizelgede görünmez.</p></section>';
+      '<td class="n">' + (isAdmin() || (x.uid === me.uid && !x.payBy) ? '<button class="icon-btn" data-act="callout-del" data-id="' + esc(x.id) + '" title="Kaydı sil" aria-label="Acil çağrı kaydını sil">' + ic('trash') + '</button>' : '') + '</td></tr>').join('') +
+    '</tbody></table></div><p class="note">Fazla mesai: ' + hrsTxt(sum('izin')) + ' · Ücret: ' + hrsTxt(sum('ucret')) + (pending ? ' · Seçilmemiş: ' + pending + ' kayıt' : '') + '. Karşılığı kayıt açılırken seçilir' + (isAdmin() ? ', buradan değiştirebilirsiniz' : '; yönetici değiştirebilir') + ': <b>Fazla mesai</b> saatleri fazla mesai bakiyesine eklenir; <b>Ücret</b> saatleri bakiyede görünmez, Belgeler → <b>Fazla çalışma puantaj cetveli</b>\'ne işlenir. İkisi de <b>Fazla çalışma / mesai bildirim formu</b>\'na eklenebilir. Acil çağrılar çizelgede görünmez.</p></section>';
   return h;
 }
 /* Ücrete dönen acil çağrılar: ay ay, kişi kişi toplam saat (yönetici). */
@@ -1020,39 +1029,57 @@ function calloutPayPanel() {
       return pids.map((pid, i) => { const mine = inM.filter(x => x.personId === pid);
         return '<tr>' + (i ? '<td></td>' : '<td><b>' + E.monthLabel(m) + '</b></td>') + '<td>' + pname(E.person(c, pid)) + '</td><td class="n">' + mine.length + '</td><td class="n strong">' + hrsTxt(mine.reduce((a, x) => a + E.calloutHours(x), 0)) + '</td></tr>'; }).join('') +
         '<tr class="sub-total"><td></td><td class="muted">' + E.monthLabel(m) + ' toplamı</td><td class="n">' + inM.length + '</td><td class="n strong">' + hrsTxt(inM.reduce((a, x) => a + E.calloutHours(x), 0)) + '</td></tr>';
-    }).join('') + '</tbody></table></div><p class="note">Bu saatler fazla mesai bakiyesine eklenmez. Her kişi için Belgeler → <b>Fazla çalışma / mesai bildirim formu</b> yalnızca bu kayıtlarla doldurulur.</p></section>';
+    }).join('') + '</tbody></table></div><p class="note">Bu saatler fazla mesai bakiyesine eklenmez. Belgeler → <b>Fazla çalışma puantaj cetveli</b> ay ay bu kayıtlarla, gün gün doldurulur.</p></section>';
   return h;
 }
-/* Personel: nöbet dışı çağrıldığı aralığı kaydeder (onaysız). date: dokunulan gün. */
-function calloutModal(date) {
-  const mine = E.personCallouts(callouts(), me.personId).filter(x => x.start.slice(0, 10) === date);
+/* Acil çağrı kaydı. Personel kendi adına, dokunduğu gün için (onaysız) kaydeder; yönetici (admin: true)
+   herhangi bir personel ve gün için ekler. Karşılık (Fazla mesai / Ücret) seçimi zorunludur. */
+function calloutModal(date, { admin = false } = {}) {
+  const c = cfg(), staff = (c.people || []).filter(p => p.active !== false);
+  const firstPid = admin ? (staff[0] && staff[0].id) || '' : me.personId;
+  const mineOn = (pid, d) => E.personCallouts(callouts(), pid).filter(x => x.start.slice(0, 10) === d);
+  const listHtml = (pid, d) => { const l = mineOn(pid, d); return l.length ? '<div class="det-list">' + l.map(x => '<p>' + ic('check', 'inline') + ' ' + calloutSpan(x) + ' · <b>' + hrsTxt(E.calloutHours(x)) + '</b>' + (E.calloutPay(x) ? ' · ' + E.CALLOUT_PAY[E.calloutPay(x)] : '') + (x.note ? ' · ' + esc(x.note) : '') + '</p>').join('') + '</div>' : ''; };
   modal({
-    title: 'Acil çağrı · ' + E.fmtDateLong(date),
-    body: '<p class="muted">Yönetici tarafından nöbet dışında çağrıldıysanız çalıştığınız saat aralığını girin. Kayıt çizelgede görünmez; <b>Bakiyem → Acil çağrılmalar</b>\'da listelenir. Karşılığına (fazla mesai bakiyesi ya da ücret) yönetici karar verir.</p>' +
-      (mine.length ? '<div class="det-list">' + mine.map(x => '<p>' + ic('check', 'inline') + ' ' + calloutSpan(x) + ' · <b>' + hrsTxt(E.calloutHours(x)) + '</b>' + (x.note ? ' · ' + esc(x.note) : '') + '</p>').join('') + '</div>' : '') +
-      '<form class="form" id="co-form"><div class="row2">' + field('Başlangıç saati · ' + E.fmtDate(date), '<input type="time" name="st" required value="22:00">') +
+    title: admin ? 'Acil çağrı ekle' : 'Acil çağrı · ' + E.fmtDateLong(date),
+    body: '<p class="muted">' + (admin ? 'Personelin nöbet dışında çağrıldığı aralığı girin. Kayıt çizelgede görünmez; Fazla mesai sayfasındaki <b>Acil çağrılmalar</b> listesine eklenir.' : 'Yönetici tarafından nöbet dışında çağrıldıysanız çalıştığınız saat aralığını girin. Kayıt çizelgede görünmez; <b>Bakiyem → Acil çağrılmalar</b>\'da listelenir.') + '</p>' +
+      '<div data-co-list>' + listHtml(firstPid, date) + '</div>' +
+      '<form class="form" id="co-form">' +
+      (admin ? '<div class="row2">' + field('Personel', '<select name="pid" required>' + staff.map(p => '<option value="' + esc(p.id) + '">' + esc(E.fullName(p)) + '</option>').join('') + '</select>') +
+        field('Başlangıç günü', '<input type="date" name="sd" required value="' + date + '">') + '</div>' : '') +
+      '<div class="row2">' + field('Başlangıç saati' + (admin ? '' : ' · ' + E.fmtDate(date)), '<input type="time" name="st" required value="22:00">') +
       field('Bitiş saati', '<input type="time" name="et" required value="08:00">') + '</div>' +
       field('Bitiş günü', '<input type="date" name="ed" required value="' + E.addDays(date, 1) + '" min="' + date + '" max="' + E.addDays(date, 2) + '">', 'Gece yarısını geçtiyse ertesi gün; saatlere göre kendiliğinden ayarlanır.') +
       field('Açıklama', '<input name="note" maxlength="200" placeholder="İsteğe bağlı, ör. Yoğun yağış">') +
+      '<fieldset class="pay-pick"><legend>Karşılığı <em>(zorunlu)</em></legend>' +
+        Object.keys(E.CALLOUT_PAY).map(v => '<label><input type="radio" name="pay" value="' + v + '"><span><b>' + E.CALLOUT_PAY[v] + '</b><small>' + (v === 'izin' ? 'Saatler fazla mesai bakiyesine eklenir' : 'Bakiyeye eklenmez; ücret puantajına ve bildirim formuna girer') + '</small></span></label>').join('') +
+      '</fieldset>' +
       '<p class="cap-note" data-co-sum></p></form>',
     foot: '<button class="btn ghost" data-close>Vazgeç</button><button class="btn primary" form="co-form">' + ic('check') + 'Kaydet</button>',
     onMount(el, close) {
-      const f = $('#co-form', el), rec = () => ({ personId: me.personId, start: date + 'T' + f.elements.st.value, end: f.elements.ed.value + 'T' + f.elements.et.value, note: f.elements.note.value.trim() });
+      const f = $('#co-form', el), E_ = f.elements;
+      const pid = () => admin ? E_.pid.value : me.personId, day = () => admin ? E_.sd.value : date;
+      const rec = () => ({ personId: pid(), start: day() + 'T' + E_.st.value, end: E_.ed.value + 'T' + E_.et.value, note: E_.note.value.trim(), pay: (f.querySelector('[name=pay]:checked') || {}).value || '' });
       let auto = true;
       const sync = e => {
-        if (e && e.target === f.elements.ed) auto = false;
-        if (auto && f.elements.st.value && f.elements.et.value) f.elements.ed.value = f.elements.et.value > f.elements.st.value ? date : E.addDays(date, 1);
+        if (e && e.target === E_.ed) auto = false;
+        if (admin && e && (e.target === E_.sd || e.target === E_.pid)) {
+          if (e.target === E_.sd) { auto = true; E_.ed.min = day(); E_.ed.max = E.addDays(day(), 2); }
+          $('[data-co-list]', el).innerHTML = day() ? listHtml(pid(), day()) : '';
+        }
+        if (auto && day() && E_.st.value && E_.et.value) E_.ed.value = E_.et.value > E_.st.value ? day() : E.addDays(day(), 1);
         const h = E.calloutHours(rec());
         $('[data-co-sum]', el).innerHTML = ic('alert') + '<span>' + (h > 0 && h <= E.CALLOUT_MAX_HOURS ? calloutSpan(rec()) + ' · <b>' + hrsTxt(h) + '</b>' : 'Bitiş, başlangıçtan sonra olmalı (en fazla ' + E.CALLOUT_MAX_HOURS + ' saat).') + '</span>';
       };
-      f.addEventListener('input', sync); sync();
+      f.addEventListener('input', sync); f.addEventListener('change', sync); sync();
       f.onsubmit = async e => {
         e.preventDefault();
         const r = rec();
+        if (!r.personId) { toast('Personel seçin.', 'err'); return; }
         if (!E.calloutValid(r)) { toast('Bitiş, başlangıçtan sonra olmalı (en fazla ' + E.CALLOUT_MAX_HOURS + ' saat).', 'err'); return; }
-        if (E.personCallouts(callouts(), me.personId).some(x => x.start < r.end && r.start < x.end)) { toast('Bu aralık daha önce kaydettiğiniz bir acil çağrıyla çakışıyor.', 'err'); return; }
+        if (!r.pay) { toast('Karşılığını seçin: Fazla mesai ya da Ücret.', 'err'); $('.pay-pick', el).classList.add('need'); return; }
+        if (E.personCallouts(callouts(), r.personId).some(x => x.start < r.end && r.start < x.end)) { toast('Bu aralık ' + (admin ? 'bu personelin' : 'daha önce kaydettiğiniz') + ' bir acil çağrıyla çakışıyor.', 'err'); return; }
         if (!r.note) delete r.note;
-        try { await run(() => store.createCallout({ ...r, hours: E.calloutHours(r) }), 'Acil çağrı kaydedildi · ' + hrsTxt(E.calloutHours(r))); close(); } catch (err) { /* bildirildi */ }
+        try { await run(() => store.createCallout({ ...r, hours: E.calloutHours(r) }), 'Acil çağrı kaydedildi · ' + hrsTxt(E.calloutHours(r)) + ' · ' + E.CALLOUT_PAY[r.pay]); close(); } catch (err) { /* bildirildi */ }
       };
     }
   });
@@ -2466,6 +2493,7 @@ const actions = {
     if (!x || E.calloutPay(x) === pay) return;
     await run(() => store.setCalloutPay(x.id, pay), 'Acil çağrı · ' + (pay === 'ucret' ? 'ücret olarak işaretlendi; bakiyeye yazılmaz' : 'fazla mesai bakiyesine eklendi')).catch(() => { });
   },
+  'callout-add'() { calloutModal(today, { admin: true }); },
   async 'callout-del'(t) {
     const x = callouts().find(c => c.id === t.dataset.id);
     if (!x || !(await confirmBox('Acil çağrı kaydı silinsin mi?', calloutSpan(x) + ' · ' + hrsTxt(E.calloutHours(x)) + (E.calloutPay(x) === 'izin' ? ' bakiyeden çıkarılacak.' : E.calloutPay(x) === 'ucret' ? ' ücret listesinden çıkarılacak.' : ''), 'Sil', true))) return;

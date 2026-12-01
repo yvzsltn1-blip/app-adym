@@ -1,1 +1,1 @@
-self.APP_RELEASE = '39a60527e288aed5a1276834674eedeb10805df89d2afaaf1d5bf59fd8f9e268';
+self.APP_RELEASE = '931fcd6d3e32dcafe4e87fbfe01f3bb674098e1ecd51cba4eb79694ba9b774c4';

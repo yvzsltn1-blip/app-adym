@@ -1,9 +1,10 @@
 import * as E from './engine.js';
 import { zip } from './xlsx.js';
 import { buildOvertime } from './overtime-form.js';
+import { buildPuantaj } from './puantaj.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const labels = { signature: 'İmza ve devir teslim çizelgesi', leave: 'Fazla çalışma izin formu', approval: 'Fazla çalışma izin olur yazısı', overtime: 'Fazla çalışma / mesai bildirim formu' };
+const labels = { signature: 'İmza ve devir teslim çizelgesi', leave: 'Fazla çalışma izin formu', approval: 'Fazla çalışma izin olur yazısı', overtime: 'Fazla çalışma / mesai bildirim formu', puantaj: 'Fazla çalışma puantaj cetveli' };
 export const documentCSS = `
   *{box-sizing:border-box} body{margin:0;color:#000;background:#fff;font:11pt 'Times New Roman',serif}
   .doc-page{width:180mm;min-height:265mm;margin:0 auto 20px;padding:5mm 0;background:white;color:black;line-height:1.3}
@@ -25,6 +26,14 @@ export const documentCSS = `
   .doc-overtime td.doc-ot-total,.doc-overtime .doc-ot-total+td{background:#e9ecef;font-weight:bold}.doc-overtime td.doc-ot-total{text-align:right}
   .doc-page-overtime .doc-ot-sign{margin-top:18px}.doc-page-overtime .doc-ot-sign td{border:0;text-align:center;height:24px}.doc-ot-sign tr:first-child td{font-weight:bold}.doc-ot-sign tr:nth-child(3) td:first-child{text-align:left}.doc-ot-sign tr:last-child td{font-weight:bold}
   @page overtime{size:A4 portrait;margin:12mm}
+  .doc-page-puantaj{width:277mm;page:puantaj;font:10pt 'Times New Roman',serif;padding:2mm 0}
+  .doc-page-puantaj h2{font-weight:normal;margin:0 0 4px}.doc-page-puantaj p{margin:4px 0;font-size:9.5pt}
+  .doc-pt-meta{margin:0 0 4px}.doc-pt-meta td{border:0;padding:1px 2px}.doc-pt-meta td:first-child{width:32%}.doc-pt-meta tr+tr td:last-child{text-align:center}
+  .doc-puantaj{margin:4px 0 8px}.doc-puantaj th,.doc-puantaj td{padding:2px 1px;text-align:center;font-weight:normal;font-size:9pt;white-space:nowrap;overflow:hidden}
+  .doc-puantaj thead tr:first-child th:last-child{font-size:6.5pt;white-space:normal}.doc-puantaj thead tr:first-child th:first-child{font-size:7.5pt;white-space:normal}
+  .doc-puantaj td{height:22px}.doc-puantaj td.doc-pt-name{text-align:left;padding-left:4px;font-size:11pt}.doc-puantaj td.doc-pt-grand{font-size:11pt}
+  .doc-pt-sign{margin-top:12px}.doc-pt-sign td{border:0;text-align:center;padding:1px}
+  @page puantaj{size:A4 landscape;margin:8mm} @media screen{.doc-page-puantaj{zoom:var(--fit,1);margin-left:8px}}
   @page{size:A4 portrait;margin:15mm} @media print{.doc-page{width:auto;min-height:0;margin:0;padding:0;break-after:page}.doc-page:last-child{break-after:auto}tr{break-inside:avoid}thead{display:table-header-group}}
 `;
 
@@ -34,6 +43,7 @@ export function documentDefaults(cfg, ym) {
     chief: signers[0]?.name || 'Recep ÇAPKIN', chiefTitle: signers[0]?.title || 'Şube Müdürü', deputy: 'Ender Ahmet PERVANLAR', director: signers[1]?.name || 'Mustafa HÜSEYİNPAŞAOĞLU',
     directorTitle: signers[1]?.title || 'İl Afet ve Acil Durum Müdürü', time: '08:00', divisor: '8', year: ym.slice(0, 4), number: '77892859-903.05-',
     service: '', registry: '', phone: '', totalDays: '', days: '', remaining: '', from: '', returnDate: '', approvalDate: '', footer: '',
+    ptUnit: 'Hukuk Birimi', deputyTitle: 'İl Müdür Yardımcısı', ptDate: '',
     governorate: 'TRABZON VALİLİĞİ', directorate: 'İl Afet ve Acil Durum Müdürlüğü', otType: 'İzin', formDate: '' };
 }
 const sign = (name, title, lead = '', gap = true) => `<div class="doc-sign">${esc(lead)}${lead ? (gap ? '<br><br>' : '<br>') : ''}${esc(name || '……………………')}<br>${esc(title)}</div>`;
@@ -58,6 +68,7 @@ export function buildDocument(kind, cfg, schedules, ym, v, personId, callouts = 
     }
     return pages.join('');
   }
+  if (kind === 'puantaj') return buildPuantaj(cfg, ym, v, Array.isArray(v.personIds) ? v.personIds : (cfg.people || []).map(p => p.id), callouts);
   if (kind === 'overtime') { const ids = v.calloutIds || []; return buildOvertime(cfg, schedules, ym, v, personId, (callouts || []).filter(c => c.personId === personId && ids.includes(c.id))); }
   if (kind === 'approval') {
     const stats = E.monthHours(cfg, schedules[ym], ym).map(r => ({ ...r, over: E.monthOvertime(cfg, schedules[ym], ym, r.person.id, callouts).diff }));
@@ -83,8 +94,8 @@ export function readBlocks(root) {
 // Old saved drafts had no placement metadata. Correct layout without replacing their text.
 export function applyDocumentLayout(root, kind) {
   root.querySelectorAll('.doc-page').forEach(page => {
-    page.classList.remove('doc-page-approval','doc-page-leave','doc-page-overtime');
-    if (kind === 'approval' || kind === 'leave' || kind === 'overtime') page.classList.add('doc-page-' + kind);
+    page.classList.remove('doc-page-approval','doc-page-leave','doc-page-overtime','doc-page-puantaj');
+    if (['approval','leave','overtime','puantaj'].includes(kind)) page.classList.add('doc-page-' + kind);
     const signs = [...page.querySelectorAll('.doc-sign')];
     const positions = kind === 'signature' ? ['center'] : ['right','left','center'];
     signs.forEach((el,i) => { el.classList.remove('doc-sign-right','doc-sign-left','doc-sign-center'); el.classList.add('doc-sign-' + (positions[i] || 'center')); });
