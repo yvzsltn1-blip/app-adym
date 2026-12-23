@@ -33,3 +33,17 @@ test('removing a used overtime or annual type preserves historical calculations 
   assert.equal(E.leaveType(loaded, 'mesai').name, 'Fazla mesai izni');
   assert.ok(!loaded.leaveTypes.some(t => ['mesai', 'yillik'].includes(t.id)));
 });
+
+test('health report is switched off overtime once, then the administrator choice is kept', () => {
+  const old = E.defaultConfig(), r = c => E.leaveType(c, 'rapor');
+  Object.assign(r(old), { overtime: true, compensate: false });
+  old.leaves = [{ id: 'l', personId: 'p_zeynep', type: 'rapor', from: '2026-12-18', to: '2026-12-19', releasedDates: ['2026-12-19'], debitHours: 24 }];
+  const cfg = E.normalizeConfig(old), z = E.person(cfg, 'p_zeynep');
+  assert.equal(r(cfg).overtime, false);
+  assert.equal(r(cfg).compensate, true);
+  assert.equal(E.leaveType(cfg, 'mesai').overtime, true);
+  assert.equal(E.requiredHours(cfg, z, '2026-12'), 176);
+  assert.equal(E.hoursTarget(cfg, z, '2026-12'), 160);
+  Object.assign(r(cfg), { overtime: true, compensate: false });
+  assert.equal(r(E.normalizeConfig(cfg)).overtime, true);
+});

@@ -46,6 +46,16 @@ export function buildIcs(cfg, schedules, pid, opts = {}) {
     if (opts.reminder !== false) lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + esc('Yarın nöbetiniz var · ' + name), 'TRIGGER:-PT12H', 'END:VALARM');
     lines.push('END:VEVENT');
   });
+  /* İcap günleri (08:00–17:00): yalnızca verilen (yayınlanmış) çizelgelerin aylarında. */
+  const icap = E.onCallDates(cfg, pid).filter(date => schedules[E.ymOf(date)] && date >= (opts.from || ''));
+  icap.forEach(date => {
+    const start = shiftStart(date);
+    lines.push('BEGIN:VEVENT', 'UID:' + date + '-icap-' + pid + '@nobet-cizelgesi', 'DTSTAMP:' + utcStamp(now),
+      'DTSTART:' + utcStamp(start), 'DTEND:' + utcStamp(start + 9 * 36e5), 'SUMMARY:' + esc('İcapçı'),
+      'DESCRIPTION:' + esc(E.fmtDateLong(date) + ' 08:00–17:00' + (org ? '\n' + org : '')), 'TRANSP:OPAQUE', 'STATUS:CONFIRMED');
+    if (opts.reminder !== false) lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + esc('Yarın icapçısınız'), 'TRIGGER:-PT12H', 'END:VALARM');
+    lines.push('END:VEVENT');
+  });
   lines.push('END:VCALENDAR');
-  return { text: lines.map(fold).join('\r\n') + '\r\n', count: shifts.length };
+  return { text: lines.map(fold).join('\r\n') + '\r\n', count: shifts.length + icap.length, icap: icap.length };
 }

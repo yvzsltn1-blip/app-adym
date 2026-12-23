@@ -26,6 +26,7 @@ export const CATS = [
 const HARD = 10000;
 const HOURS_W = 3000;   /* mesai hedefinin altında kalan her nöbet */
 const EXTRA_W = 40;     /* mesai için açılan her ek gün (gereksiz yere açılmasın) */
+const PRE_CALL_W = 1500; /* icap gününden bir önceki güne yazılan nöbet */
 const SHORT_REST_W = 1500; /* gerektiğinde 48 saat dinlenmeyle yazılan her nöbet (mesai eksiğinden ucuz, dengeden pahalı) */
 const MAX_REST_W = 250; /* en fazla dinlenme süresini aşan her gün (izinli günler sayılmaz) */
 /* Gerekirse kısaltılabilen en az dinlenme (varsayılan 48 saat) ve iki nöbet arasında olabilecek
@@ -146,6 +147,7 @@ export function blockOn(cfg, p, date) {
   if (l) { const t = leaveType(cfg, l.type); return { kind: 'leave', why: t.name, compensate: t.compensate !== false, leave: l }; }
   const dp = deputyOn(cfg, p.id, date);
   if (dp) return { kind: 'deputy', why: date < dp.from ? 'Vekalet öncesi (' + DEPUTY_BEFORE + ' gün nöbet yazılmaz)' : date > dp.to ? 'Vekalet sonrası (' + DEPUTY_AFTER + ' gün nöbet yazılmaz)' : 'Vekalet görevinde (08:00–17:00)', deputy: dp };
+  if (onCallOn(cfg, p.id, date)) return { kind: 'oncall', why: 'İcapçı (08:00–17:00)' };
   if ((p.offWeekdays || []).includes(weekdayOf(date))) return { kind: 'off', why: WEEKDAYS[weekdayOf(date)] + ' günleri nöbet tutmuyor' };
   // Takvimden seçilen tek tek tarihler: haftanın günü kısıtıyla aynı mantık (o gün nöbet yazılmaz).
   if ((p.offDates || []).includes(date)) return { kind: 'off', why: fmtDate(date) + ' nöbet tutmuyor' };
@@ -189,6 +191,34 @@ export function deputyClash(cfg, dp) {
   return (cfg.deputies || []).find(x => x.id !== dp.id && x.from <= dp.to && dp.from <= x.to) || null;
 }
 
+/* ---------- İcap ----------
+   Yönetici takvimde bir güne tıklayıp icapçı personel seçer: cfg.oncalls = [{ id, personId, date }] (günde birden çok kişi olabilir).
+   İcapçı 08:00–17:00 çalışır; öğle arası hariç 8 saat mesai sayılır. Yönetici günü bilerek seçtiği için hafta sonu,
+   tatil ve arifede de 8 saattir. O gün kişiye nöbet yazılmaz; önceki güne de zorunlu olmadıkça yazılmaz (nöbet 08:00'de biter).
+   İzinli olunan, görevde olunmayan ya da vekaletle zaten sayılan günler ayrıca sayılmaz. */
+export const ONCALL_HOURS = 8;
+export function onCallOn(cfg, pid, date) { return (cfg.oncalls || []).find(o => o.personId === pid && o.date === date) || null; }
+/* O günün icapçıları (kişi kimlikleri). */
+export function onCallIds(cfg, date) { return [...new Set((cfg.oncalls || []).filter(o => o.date === date && person(cfg, o.personId)).map(o => o.personId))]; }
+/* Çıktılarda gösterilen icapçılar: izinli / görevde olmayan kişiler yazılmaz. */
+export function onCallActive(cfg, date) { return onCallIds(cfg, date).filter(id => { const p = person(cfg, id); return !leaveOn(cfg, id, date) && !(p.startDate && date < p.startDate) && !(p.endDate && date > p.endDate); }); }
+/* Kişinin mesaiye sayılan icap günleri. ym verilirse yalnız o ay. */
+export function onCallDates(cfg, pid, ym) {
+  const p = person(cfg, pid);
+  if (!p) return [];
+  return [...new Set((cfg.oncalls || []).filter(o => o.personId === pid && (!ym || ymOf(o.date) === ym)).map(o => o.date))].sort()
+    .filter(date => !leaveOn(cfg, pid, date) && !(p.startDate && date < p.startDate) && !(p.endDate && date > p.endDate) && !(deputyAt(cfg, date, pid) && workdayHours(cfg, date)));
+}
+export function onCallHours(cfg, pid, ym) { return onCallDates(cfg, pid, ym).length * ONCALL_HOURS; }
+/* Bir günün icapçılarını değiştirir (cfg yerinde güncellenir). */
+export function setOnCall(cfg, date, ids, newId) {
+  const old = (cfg.oncalls || []).filter(o => o.date === date);
+  cfg.oncalls = (cfg.oncalls || []).filter(o => o.date !== date)
+    .concat([...new Set(ids)].map(pid => old.find(o => o.personId === pid) || { id: newId(), personId: pid, date }));
+}
+/* Nöbet dışında mesaiye sayılan gündüz görevi saatleri: vekalet + icap. */
+export function dayDutyHours(cfg, pid, ym) { return deputyHours(cfg, pid, ym) + onCallHours(cfg, pid, ym); }
+
 /* ---------- Özel kurallar ----------
    { type: 'date', personId, mode: 'must' | 'cannot', from, to, postId?, note }  → o tarihlerde mutlaka tutar / tutamaz
    { type: 'apart', a, b }                                                     → aynı gün nöbette olamazlar */
@@ -229,20 +259,21 @@ export function hoursTarget(cfg, p, ym, evenInactive) {
     if ((p.startDate && date < p.startDate) || (p.endDate && date > p.endDate)) continue;
     inDays++;
     const leave = leaveOn(cfg, p.id, date);
-    if (leave && !leaveType(cfg, leave.type).unavailable && !leaveType(cfg, leave.type).overtime && isWorkday(cfg, date)) leaveWd++;
+    if (leave && !leaveType(cfg, leave.type).unavailable && (!leaveType(cfg, leave.type).overtime || isPlannedRange(leave)) && isWorkday(cfg, date)) leaveWd++;
   }
   const released = (cfg.leaves || []).filter(l => l.personId === p.id && !isHourly(l) && leaveType(cfg, l.type).overtime).reduce((n, l) => n + (l.releasedDates || []).filter(dt => dt.slice(0, 7) === ym).length, 0);
   return Math.max(0, H * inDays / D - leaveWd * 8 - released * (+cfg.settings.shiftHours || 24));
 }
 /* Hedefi doldurmak için gereken en az nöbet sayısı (24 saatlik nöbetle 160 saat → 7). */
 export function minShifts(cfg, p, ym) {
-  const h = hoursTarget(cfg, p, ym) - (p ? deputyHours(cfg, p.id, ym) : 0), sh = +((cfg.settings || {}).shiftHours) || 24;
+  const h = hoursTarget(cfg, p, ym) - (p ? dayDutyHours(cfg, p.id, ym) : 0), sh = +((cfg.settings || {}).shiftHours) || 24;
   return h > 0 ? Math.ceil(h / sh - 1e-9) : 0;
 }
 /* Ayın mesai tablosu: görevlerden herhangi birinde bulunan kişiler için tutulan nöbet/saat ve hedef. */
 export function monthHours(cfg, sched, ym) {
   const D = daysIn(ym), sh = +((cfg.settings || {}).shiftHours) || 24, ids = new Set();
   for (const pst of cfg.posts || []) if (isActivePost(pst)) postPeople(cfg, pst.id).forEach(p => ids.add(p.id));
+  for (const o of cfg.oncalls || []) if (ymOf(o.date) === ym) ids.add(o.personId);
   const cnt = {};
   for (let d = 0; d < D; d++) {
     const seen = new Set();
@@ -250,9 +281,9 @@ export function monthHours(cfg, sched, ym) {
     seen.forEach(id => { ids.add(id); cnt[id] = (cnt[id] || 0) + 1; });
   }
   return [...ids].map(id => person(cfg, id)).filter(Boolean).map(p => {
-    const n = cnt[p.id] || 0, target = hoursTarget(cfg, p, ym), deputy = deputyHours(cfg, p.id, ym);
-    /* Vekalet saatleri çalışılan saate eklenir (gün başına 8 saat). */
-    return { person: p, shifts: n, hours: n * sh + deputy, deputy, target, need: minShifts(cfg, p, ym) };
+    const n = cnt[p.id] || 0, target = hoursTarget(cfg, p, ym), deputy = deputyHours(cfg, p.id, ym), oncall = onCallHours(cfg, p.id, ym);
+    /* Vekalet ve icap saatleri çalışılan saate eklenir (gün başına 8 saat). */
+    return { person: p, shifts: n, hours: n * sh + deputy + oncall, deputy, oncall, target, need: minShifts(cfg, p, ym) };
   });
 }
 /* ---------- Yasal çalışma süresi ----------
@@ -322,14 +353,14 @@ export function calloutDayHours(c) {
 export function personCallouts(callouts, pid) {
   return (callouts || []).filter(c => c && c.personId === pid && calloutValid(c)).sort((a, b) => String(b.start).localeCompare(String(a.start)) || (b.createdAt || 0) - (a.createdAt || 0));
 }
-/* Bir ayın fazla çalışma saati: tutulan nöbet + acil çağrı − yasal çalışma süresi (eksi olabilir). */
+/* Bir ayın fazla çalışma saati: tutulan nöbet + vekalet + icap + acil çağrı − yasal çalışma süresi (eksi olabilir). */
 export function monthOvertime(cfg, sched, ym, pid, callouts) {
   const p = person(cfg, pid), sh = +((cfg.settings || {}).shiftHours) || 24;
   let n = 0;
   if (sched) for (let d = 0; d < daysIn(ym); d++) if ((cfg.posts || []).some(pst => dayList(sched, pst.id, d).includes(pid))) n++;
   const calls = personCallouts(callouts, pid).filter(c => c.start.slice(0, 7) === ym && calloutPay(c) === 'izin').reduce((a, c) => a + calloutHours(c), 0);
-  const required = requiredHours(cfg, p, ym), deputy = deputyHours(cfg, pid, ym);
-  return { shifts: n, hours: n * sh, deputy, calls, required, diff: n * sh + deputy + calls - required };
+  const required = requiredHours(cfg, p, ym), deputy = deputyHours(cfg, pid, ym), oncall = onCallHours(cfg, pid, ym);
+  return { shifts: n, hours: n * sh, deputy, oncall, calls, required, diff: n * sh + deputy + oncall + calls - required };
 }
 
 /* Fazla mesai bakiyesi (saat). Yöneticinin bakiyeye aktardığı her ayda tutulan saat − o ayın yasal çalışma süresi
@@ -342,7 +373,7 @@ export function hoursStartOf(cfg) {
 }
 /* Kesinleşmiş bir ayın mesai farkını bakiyeye aktarmak için hesap (aylar kendiliğinden sayılmaz; yönetici aktarır).
    Bakiye başlangıcından önceki aylarda:
-   Her kişi için: tutulan nöbet saati + vekalet − yasal süre; o ay başlayan fazla mesai izinleri de düşülür
+   Her kişi için: tutulan nöbet saati + vekalet + icap − yasal süre; o ay başlayan fazla mesai izinleri de düşülür
    (saatlik olanlar defterde zaten her zaman sayıldığından hariç). Acil çağrılar defterde zaten sayılır.
    Aktarılan kayıtlar overtimeAdjustments'a { month, source: 'month' } ile yazılır; aynı ay iki kez aktarılmaz. */
 export function monthSettlement(cfg, schedules, ym) {
@@ -355,16 +386,17 @@ export function monthSettlement(cfg, schedules, ym) {
     // Bakiye başlangıcından itibaren fazla mesai izinleri defterde ayrıca düşüldüğünden burada yalnızca önceki aylarda düşülür.
     const otHours = counted ? 0 : otLeaves.reduce((a, l) => a + overtimeLeaveHours(cfg, l), 0);
     const otText = otLeaves.map(l => isOvertimeRange(l) ? fmtDate(l.from) + (l.to !== l.from ? '–' + fmtDate(l.to) : '') + ' (' + leaveCalendarDays(l) + ' gün × 8)' : (l.releasedDates || []).length + ' nöbet').join(', ');
-    const work = shiftH + r.deputy - required, hours = Math.round((work - otHours) * 100) / 100;
+    const work = shiftH + r.deputy + r.oncall - required, hours = Math.round((work - otHours) * 100) / 100;
     const sg = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(Math.round(v * 100) / 100) + ' saat';
     const parts = [label + ' çizelgesi: ' + r.shifts + ' nöbet = ' + shiftH + ' saat'];
     if (r.deputy) parts.push('vekalet ' + r.deputy + ' saat');
+    if (r.oncall) parts.push('icap ' + r.oncall / ONCALL_HOURS + ' gün = ' + r.oncall + ' saat');
     parts.push('yasal süre ' + required + ' saat (' + (required / DAY_HOURS) + ' iş günü' + (required !== W.hours ? ', izinli günler düşüldü' : '') + ')');
     parts.push('çalışma farkı ' + sg(work));
     let note = parts.join(', ');
     if (otHours) note += '; fazla mesai izni ' + otText + ' ' + sg(-otHours) + '; bakiyeye net ' + sg(hours);
-    return { person: p, shifts: r.shifts, shiftHours: shiftH, deputy: r.deputy, required, work, otHours, otText: otHours ? otText : '', hours, note: note + '.' };
-  }).filter(r => r.shifts || r.required || r.deputy || r.otHours);
+    return { person: p, shifts: r.shifts, shiftHours: shiftH, deputy: r.deputy, oncall: r.oncall, required, work, otHours, otText: otHours ? otText : '', hours, note: note + '.' };
+  }).filter(r => r.shifts || r.required || r.deputy || r.oncall || r.otHours);
   const done = (cfg.overtimeAdjustments || []).filter(a => a.source === 'month' && a.month === ym);
   // Aktarımdan sonra çizelge değiştiyse (zaruri değişiklik) güncel fark aktarılandan ayrılır.
   const doneOf = pid => done.filter(a => a.personId === pid).reduce((n, a) => n + (+a.hours || 0), 0);
@@ -374,7 +406,7 @@ export function monthSettlement(cfg, schedules, ym) {
 /* Bir ayın aktarım kayıtları: çizelgenin o anki son hali kişi kişi bakiyeye yazılır (fark 0 olsa da ay dökümü için kayıt tutulur).
    Aktarımdan sonra çizelge değişirse kayıtlar kendiliğinden değişmez; geri alınıp yeniden aktarılır. */
 export function settlementRecords(st, meta = {}) {
-  return st.rows.map(r => ({ personId: r.person.id, hours: r.hours, note: r.note, month: st.ym, source: 'month', shifts: r.shifts, shiftHours: r.shiftHours, deputy: r.deputy, required: r.required, otHours: r.otHours, otText: r.otText || '', ...meta }));
+  return st.rows.map(r => ({ personId: r.person.id, hours: r.hours, note: r.note, month: st.ym, source: 'month', shifts: r.shifts, shiftHours: r.shiftHours, deputy: r.deputy, oncall: r.oncall, required: r.required, otHours: r.otHours, otText: r.otText || '', ...meta }));
 }
 /* Ay kaydı mı? Ay dökümü bilgisi taşıyan aktarım kayıtları defterde "aylık mesai" olarak gösterilir. */
 const isMonthRec = a => a && a.source === 'month' && a.shifts != null;
@@ -388,7 +420,7 @@ export function overtimeLedger(cfg, schedules, pid, callouts = []) {
   const mine = (cfg.overtimeAdjustments || []).filter(a => a.personId === pid);
   const months = mine.filter(isMonthRec).map(a => {
     const callHours = calls.filter(c => c.start.slice(0, 7) === a.month).reduce((n, c) => n + c.hours, 0);
-    return { ym: a.month, shifts: +a.shifts || 0, hours: +a.shiftHours || 0, deputy: +a.deputy || 0, target: +a.required || 0, otHours: +a.otHours || 0, otText: a.otText || '', diff: +a.hours || 0, calls: callHours, at: a.at, by: a.by };
+    return { ym: a.month, shifts: +a.shifts || 0, hours: +a.shiftHours || 0, deputy: +a.deputy || 0, oncall: +a.oncall || 0, target: +a.required || 0, otHours: +a.otHours || 0, otText: a.otText || '', diff: +a.hours || 0, calls: callHours, at: a.at, by: a.by };
   }).sort((x, y) => x.ym.localeCompare(y.ym));
   const manual = mine.filter(a => !isMonthRec(a));
   const callHours = calls.reduce((a, c) => a + c.hours, 0);
@@ -657,6 +689,15 @@ export function validate(cfg, schedules, ym) {
       if (r && !(r.postId ? dayList(sched, r.postId, d).includes(p.id) : onDay(p.id, d))) add('warn', d, null, p.id, fullName(p) + ' için bu güne tanımlı "mutlaka nöbet tutar" kuralı karşılanmadı');
     }
   }
+  /* İcap: izinli kişi icapçı kalmışsa ya da icapçı o sabah nöbetten çıkıyorsa uyar. */
+  for (const o of cfg.oncalls || []) {
+    if (ymOf(o.date) !== ym) continue;
+    const p = person(cfg, o.personId), d = +o.date.slice(8) - 1, prev = addDays(o.date, -1);
+    if (!p) continue;
+    const l = leaveOn(cfg, p.id, o.date);
+    if (l) add('warn', d, null, p.id, fullName(p) + ' icapçı seçilmiş ama izinli (' + leaveType(cfg, l.type).name + '); icap saati sayılmaz');
+    if (shiftPosts(cfg, schedules[ymOf(prev)], p.id, prev).length) add('warn', d, null, p.id, fullName(p) + ': ' + fmtDate(prev) + ' nöbetinden 08:00\'de çıkıp dinlenmeden icap görevine başlıyor');
+  }
   /* Aylık mesai hedefi */
   if (ym >= hoursStartOf(cfg)) for (const r of monthHours(cfg, sched, ym)) {
     if (r.target > 0 && r.hours + 1e-9 < r.target) add('warn', null, null, r.person.id, fullName(r.person) + ': bu ay ' + r.hours + ' saat (' + r.shifts + ' nöbet); aylık mesai hedefi ' + Math.round(r.target) + ' saat, ' + Math.round(r.target - r.hours) + ' saat eksik');
@@ -791,7 +832,7 @@ function fillDaily(cfg, schedules, sched, ym, posts, busy, prevBal, opts) {
   for (let s = 0; s < S; s++) if (fixed[s] && slot[s] >= 0) pinMine[slot[s]].add(sDay[s]);
   const otherCnt = people.map((p, i) => (busy[p.id] ? [...busy[p.id]].filter(d => d >= 0 && d < D && !pinMine[i].has(d)).length : 0));
   // Geçmiş saat bakiyesi hedefi değiştirmez; tüm görevler birlikte 168 saati tamamlar.
-  people.forEach((p, i) => { needT[i] = Math.max(0, (hoursTarget(cfg, p, ym) - deputyHours(cfg, p.id, ym)) / (+cfg.settings.shiftHours || 24) - otherCnt[i]); });
+  people.forEach((p, i) => { needT[i] = Math.max(0, (hoursTarget(cfg, p, ym) - dayDutyHours(cfg, p.id, ym)) / (+cfg.settings.shiftHours || 24) - otherCnt[i]); });
 
   /* Ek kurallar */
   const SET = cfg.settings || {};
@@ -811,6 +852,8 @@ function fillDaily(cfg, schedules, sched, ym, posts, busy, prevBal, opts) {
       if (busy[y]) busy[y].forEach(d => apartBusy[idx[x]].add(d));
     });
   }
+  /* Ertesi gün icapçı olan kişi: nöbetten çıkıp dinlenmeden icaba başlamasın (mümkün oldukça). */
+  const preCall = people.map(p => new Set((cfg.oncalls || []).filter(o => o.personId === p.id).map(o => diffDays(dateOf(ym, 0), o.date) - 1)));
   const isWkCat = k => k === 2 || k === 3 || k === 4;
 
   const days = []; for (let i = 0; i < P; i++) days.push([]);
@@ -834,6 +877,7 @@ function fillDaily(cfg, schedules, sched, ym, posts, busy, prevBal, opts) {
       wdc[v * 7 + wdOf[d]]++;
       if (isWkCat(dayCatI[d])) wkc[v]++;
       if (apartBusy[v].has(d)) c += HARD;
+      if (preCall[v].has(d)) c += PRE_CALL_W;
       for (let q = dayStart; q < s; q++) { const u = slot[q]; if (u >= 0 && partners[v].includes(u)) c += HARD; }
     }
     for (i = 0; i < P; i++) {
@@ -1017,7 +1061,7 @@ export function candidates(cfg, schedules, ym, postId, d) {
 export function explain(cfg, schedules, ym) {
   const sched = schedules[ym], D = daysIn(ym), cyc = cycleDays(cfg), out = [];
   if (!sched) return out;
-  const groups = [{ rows: monthHours(cfg, sched, ym).map(r => ({ person: r.person, count: r.shifts, target: Math.max(0, r.target - r.deputy) / (+cfg.settings.shiftHours || 24) })) }];
+  const groups = [{ rows: monthHours(cfg, sched, ym).map(r => ({ person: r.person, count: r.shifts, target: Math.max(0, r.target - r.deputy - r.oncall) / (+cfg.settings.shiftHours || 24) })) }];
   for (const g of groups) {
     const slots = g.rows.reduce((a, r) => a + r.count, 0);
     const totalTarget = g.rows.reduce((a, r) => a + r.target, 0);
@@ -1059,7 +1103,8 @@ export function shareText(cfg, schedules, ym) {
   for (let d = 0; d < D; d++) {
     const date = dateOf(ym, d), hol = holidayOn(cfg, date);
     const parts = posts.map(p => { const n = dayList(sched, p.id, d).map(id => fullName(person(cfg, id))).join(', '); return n ? (p !== posts[0] && postLabel(p) ? postLabel(p) + ': ' : '') + n : ''; }).filter(Boolean);
-    lines.push(pad(d + 1) + ' ' + WEEKDAYS_SHORT[weekdayOf(date)] + (hol ? ' (' + hol.name + ')' : '') + ' | ' + (parts.join(' + ') || '—'));
+    const icap = onCallActive(cfg, date).map(id => fullName(person(cfg, id))).join(', ');
+    lines.push(pad(d + 1) + ' ' + WEEKDAYS_SHORT[weekdayOf(date)] + (hol ? ' (' + hol.name + ')' : '') + ' | ' + (parts.join(' + ') || '—') + (icap ? ' | İcapçı: ' + icap : ''));
   }
   return lines.join('\n');
 }
@@ -1078,6 +1123,9 @@ export function leaveCalendarDays(l) { return diffDays(l.from, l.to) + 1; }
    - Gün aralığı (ör. 4–11 Kasım): nöbet bırakılmadan alınan izin. Hafta sonu dahil her gün 8 saat düşer (8 gün = 64 saat);
      izinli iş günleri o ayın yasal çalışma süresinden düşülür. */
 export function isOvertimeRange(l) { return !!l && !isHourly(l) && !((l.releasedDates || []).length); }
+/* Nöbet yazılmadan önce onaylanan gün aralığı (releasedDates boş liste olarak kayıtlı): o ayın çizelge hedefi de izinli iş günleri kadar düşer.
+   Bu bilginin hiç olmadığı eski kayıtlar hedefi değiştirmez. */
+const isPlannedRange = l => isOvertimeRange(l) && Array.isArray(l.releasedDates);
 export function overtimeLeaveHours(cfg, l) {
   if (isHourly(l)) return +l.hours || 0;
   if (isOvertimeRange(l)) return leaveCalendarDays(l) * DAY_HOURS;
@@ -1089,10 +1137,47 @@ export function leaveDays(l, from, to) {
   const a = l.from > from ? l.from : from, b = l.to < to ? l.to : to;
   return a > b ? 0 : diffDays(a, b) + 1;
 }
+/* Yıllık izinden düşen gün: hafta sonları sayılır, resmi tatiller sayılmaz (1–10 Ocak = 9 gün); yarım gün tatil (arife) 0,5 gün düşer. */
+export function annualLeaveDays(cfg, l, from = l.from, to = l.to) {
+  const free = new Map((cfg.holidays || []).filter(h => h.date >= l.from && h.date <= l.to && h.date >= from && h.date <= to).map(h => [h.date, h.half ? 0.5 : 1]));
+  return isHourly(l) ? 0 : leaveDays(l, from, to) - [...free.values()].reduce((a, x) => a + x, 0);
+}
 /* Yıl içinde kullanılan yıllık izin (gün). */
 export function annualUsed(cfg, pid, year) {
   return (cfg.leaves || []).filter(l => l.personId === pid && leaveType(cfg, l.type).annual)
-    .reduce((a, l) => a + leaveDays(l, year + '-01-01', year + '-12-31'), 0);
+    .reduce((a, l) => a + annualLeaveDays(cfg, l, year + '-01-01', year + '-12-31'), 0);
+}
+/* Personel kartındaki annualLeave, annualYear yılının hakkıdır (eski kayıtlarda 2026).
+   Sonraki her yıl: önceki yıldan kalan + yöneticinin o yıl için elle yüklediği gün (annualGrants[yıl]). Kendiliğinden yükleme yapılmaz. */
+export const ANNUAL_BASE_YEAR = 2026;
+export const annualBase = p => +p.annualYear || ANNUAL_BASE_YEAR;
+/* Yılın yüklenen günü; henüz yüklenmediyse null. */
+export function annualGrant(p, year) {
+  if (+year === annualBase(p)) return +p.annualLeave || 0;
+  const v = (p.annualGrants || {})[year];
+  return v == null ? null : +v || 0;
+}
+/* days null ise yükleme kaldırılır. */
+export function setAnnualGrant(p, year, days) {
+  if (+year < annualBase(p)) return;
+  if (+year === annualBase(p)) { p.annualLeave = +days || 0; return; }
+  const g = { ...p.annualGrants };
+  if (days == null) delete g[year]; else g[year] = +days;
+  p.annualGrants = g;
+}
+export function annualRight(cfg, pid, year) {
+  const p = person(cfg, pid), base = p ? annualBase(p) : 0;
+  if (!p || year < base) return { carry: 0, grant: 0, right: 0 };
+  let right = +p.annualLeave || 0, carry = 0, grant = right;
+  for (let y = base + 1; y <= year; y++) { carry = right - annualUsed(cfg, pid, y - 1); grant = annualGrant(p, y); right = carry + (grant || 0); }
+  return { carry, grant, right };
+}
+/* Verilen yıl ile izin girilmiş ya da hak yüklenmiş sonraki yılların yıllık izin durumu. */
+export function annualStatus(cfg, pid, year) {
+  const years = new Set([+year, ...Object.keys((person(cfg, pid) || {}).annualGrants || {}).map(Number).filter(y => y > year)]);
+  for (const l of cfg.leaves || []) if (l.personId === pid && leaveType(cfg, l.type).annual)
+    for (let y = Math.max(+year, +l.from.slice(0, 4)); y <= +l.to.slice(0, 4); y++) years.add(y);
+  return [...years].sort((a, b) => a - b).map(y => { const r = annualRight(cfg, pid, y), used = annualUsed(cfg, pid, y); return { year: y, ...r, used, left: r.right - used }; });
 }
 
 /* ---------- Varsayılan veriler ---------- */
@@ -1131,6 +1216,11 @@ export function normalizeConfig(config) {
   cfg.leaveTypes = cfg.leaveTypes || [];
   if (!cfg.leaveTypesVersion && !cfg.leaveTypes.some(t => t.id === 'uygun-degil')) cfg.leaveTypes.unshift({ id: 'uygun-degil', name: 'Bu günlerde çalışamam', unavailable: true, compensate: false, color: '#687ca5' });
   cfg.leaveTypesVersion = 1;
+  /* Sağlık raporu iş günü × 8 saat düşer, fazla mesaiden düşmez. Açık kalmış kayıtlar bir kez kapatılır; sonrasında yöneticinin seçimi korunur. */
+  if (!cfg.reportTypeVersion) {
+    for (const t of cfg.leaveTypes) if (t.overtime && (t.id === 'rapor' || /^sağlık raporu$/.test(String(t.name || '').trim().toLocaleLowerCase('tr')))) { t.overtime = false; t.compensate = true; }
+    cfg.reportTypeVersion = 1;
+  }
   // Yazım düzeltmesi: kayıtlı türlerde "Fazla Çalıma İzni" → "Fazla Çalışma İzni".
   for (const t of cfg.leaveTypes.concat(cfg.archivedLeaveTypes || [])) if (t && typeof t.name === 'string') t.name = t.name.replace(/Çalıma/g, 'Çalışma').replace(/çalıma/g, 'çalışma');
   for (const p of cfg.posts || []) {
@@ -1243,7 +1333,7 @@ export function rankCover(cfg, all, s, ym, d, pst, pid) {
     const score = bal + (minS ? 0.6 * (monthShifts - minS) : 0) - Math.min(gapPrev, gapNext, 3 * cyc) / cyc * 0.15 + catBal * 0.01;
     return {
       person: p, ok: !notes.length, notes, bal, score, move: movable ? there.map(x => x.id) : null,
-      lastDate, nextDate, gapPrev, gapNext, monthHours: monthShifts * sh + deputyHours(cfg, p.id, ym), monthTarget: hoursTarget(cfg, p, ym)
+      lastDate, nextDate, gapPrev, gapNext, monthHours: monthShifts * sh + dayDutyHours(cfg, p.id, ym), monthTarget: hoursTarget(cfg, p, ym)
     };
   }).sort((a, b) => (b.ok - a.ok) || (a.score - b.score) || fullName(a.person).localeCompare(fullName(b.person), 'tr'));
 }
@@ -1251,7 +1341,32 @@ export function rankCover(cfg, all, s, ym, d, pst, pid) {
 /* İzinle boşalan nöbetler ve her biri için sıralı aday listesi (yönetici seçsin diye).
    Günler sırayla, önerilen (ilk uygun) kişi yazılmış varsayılarak hesaplanır; böylece ardışık
    günlerde dinlenme hesabı tutarlı kalır. Döngü görevleri listelenmez (yalnızca nöbet kaldırılır). */
-export function coverOptions(cfg, schedules, pid, from, to) {
+/* Bu izin kişiyi o nöbetten daha önce çıkarmış ama yönetici gün düzenlemeden geri yazmışsa: bilinçli karardır, izin yeniden kaydedilince dokunulmaz. */
+const readdedAfterLeave = (s, d, postId, pid, leaveId) => !!leaveId && (s.covers || []).some(x => x.d === d && x.postId === postId && x.from === pid && x.leaveId === leaveId);
+/* İzinli kişi çıkarıldıktan sonra o gün başka nöbetçi kalıyorsa yerine kimse aranmaz (opts.paired).
+   Boşalan görev o gün zorunluysa (1. nöbetçi) kalan nöbetçi oraya geçer; böylece gün "Boş" görünmez.
+   s değiştirilir. Döner: null (tek başınaydı, yerine biri gerekir) ya da { to: geçen kişi | '' }. */
+function dropPaired(cfg, s, d, date, pst, pid) {
+  const there = x => dayList(s, x.id, d).filter(id => id !== pid && !leaveOn(cfg, id, date));
+  if (!(cfg.posts || []).some(x => there(x).length)) return null;
+  const closeExtra = x => { if (!needOn(x, date) && !dayList(s, x.id, d).length && s.extra && s.extra[x.id]) s.extra[x.id] = s.extra[x.id].filter(k => k !== d); };
+  let to = '';
+  if (needOn(pst, date) && !dayList(s, pst.id, d).length) {
+    const pool = new Set(postPeople(cfg, pst.id).map(p => p.id));
+    for (const x of cfg.posts || []) {
+      if (x.id === pst.id || isCyclePost(x)) continue;
+      to = there(x).find(id => pool.has(id)) || '';
+      if (!to) continue;
+      setDayList(s, x.id, d, dayList(s, x.id, d).filter(id => id !== to));
+      setDayList(s, pst.id, d, [to]);
+      closeExtra(x);
+      break;
+    }
+  }
+  closeExtra(pst);
+  return { to };
+}
+export function coverOptions(cfg, schedules, pid, from, to, opts = {}) {
   const all = { ...schedules }, copy = {}, out = [];
   const get = ym => { if (!copy[ym]) { copy[ym] = JSON.parse(JSON.stringify(schedules[ym])); all[ym] = copy[ym]; } return copy[ym]; };
   for (let date = from; date <= to; date = addDays(date, 1)) {
@@ -1259,10 +1374,11 @@ export function coverOptions(cfg, schedules, pid, from, to) {
     if (!schedules[ym]) continue;
     const d = +date.slice(8) - 1;
     for (const pst of cfg.posts || []) {
-      if (!dayList(all[ym], pst.id, d).includes(pid)) continue;
+      if (!dayList(all[ym], pst.id, d).includes(pid) || readdedAfterLeave(schedules[ym], d, pst.id, pid, opts.leaveId)) continue;
       const s = get(ym), rest = dayList(s, pst.id, d).filter(x => x !== pid);
       setDayList(s, pst.id, d, rest);
       if (isCyclePost(pst) || !isActivePost(pst)) continue;
+      if (opts.paired && dropPaired(cfg, s, d, date, pst, pid)) continue;
       const options = rankCover(cfg, all, s, ym, d, pst, pid);
       out.push({ key: ym + '|' + d + '|' + pst.id, ym, d, date, postId: pst.id, options });
       if (options[0] && options[0].ok) setDayList(s, pst.id, d, rest.concat(options[0].person.id));
@@ -1282,12 +1398,19 @@ export function coverLeave(cfg, schedules, pid, from, to, opts = {}) {
     if (!schedules[ym]) continue;
     const d = +date.slice(8) - 1;
     for (const pst of cfg.posts || []) {
-      if (!dayList(all[ym], pst.id, d).includes(pid)) continue;
+      if (!dayList(all[ym], pst.id, d).includes(pid) || readdedAfterLeave(schedules[ym], d, pst.id, pid, opts.leaveId)) continue;
       const s = get(ym);
       if (firstDay[ym] == null) firstDay[ym] = d;
       const rest = dayList(s, pst.id, d).filter(x => x !== pid);
       setDayList(s, pst.id, d, rest);
       if (isCyclePost(pst) || !isActivePost(pst)) continue;
+      const drop = opts.paired ? dropPaired(cfg, s, d, date, pst, pid) : null;
+      if (drop) {
+        (decided[ym] = decided[ym] || []).push({ d, postId: pst.id });
+        s.covers = (s.covers || []).filter(x => !(x.d === d && x.postId === pst.id && x.from === pid))
+          .concat({ d, postId: pst.id, from: pid, to: drop.to, leaveId: opts.leaveId || '', type: opts.type || '', at: Date.now(), ...(drop.to ? { moved: true } : {}) });
+        continue;
+      }
       const key = ym + '|' + d + '|' + pst.id;
       let chosen = null;
       if (picks[key] === '*') chosen = null;            /* ayın kalanını yeniden düzenle */
@@ -1356,6 +1479,11 @@ export function postLabel(pst) { return pst ? (pst.short || pst.name) : ''; }
 // Talepler çizelge kayıtlarından bağımsızdır; yeniden oluşturma bunlara dokunmaz.
 export function pendingRequests(requests, ym) {
   return requests.filter(r => r.status === 'pending' && r.from <= dateOf(ym, daysIn(ym) - 1) && r.to >= dateOf(ym, 0));
+}
+/* İznin bakiyeden düşeceği saat: aralıkta nöbeti varsa nöbet × 24, yoksa (ör. çizelge henüz oluşturulmadı) gün × 8. */
+export function overtimeCharge(cfg, schedules, leave) {
+  const r = overtimeRelease(cfg, schedules, leave);
+  return r.releasedDates.length ? r : { releasedDates: [], debitHours: leaveCalendarDays(leave) * DAY_HOURS };
 }
 export function overtimeRelease(cfg, schedules, leave) {
   const dates = [];

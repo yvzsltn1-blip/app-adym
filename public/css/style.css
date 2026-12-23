@@ -119,6 +119,7 @@ legend { font-size: 13px; font-weight: 600; margin-bottom: 8px; padding: 0; }
 @media (max-width: 860px) { .badge { position: absolute; top: 2px; left: calc(50% + 6px); } }
 .leave-row.req .lr-note small { display: block; font-size: 12px; color: var(--muted); }
 .leave-row.req .lr-note small.reply { color: var(--ink); }
+.leave-row.req .lr-note small.err-text { color: var(--red); font-weight: 600; }
 .lr-act { gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 
 /* ---------- Giriş ---------- */
@@ -1465,6 +1466,16 @@ button.cal-day:focus-visible { outline: 2px solid var(--ink); outline-offset: -2
   .sw-card { grid-template-columns: 1fr; }
   .sw-arrow { justify-self: center; transform: rotate(90deg); }
 }
+
+/* ---- İcap: sitede ve çıktılarda aynı yeşil ---- */
+:root { --icap: #1b7f52; }
+.cal-second.cal-icap { background: var(--icap); color: #fff; font-weight: 600; }
+.cal-icap small { font-size: .85em; font-weight: 500; opacity: .9; }
+.cal-legend i.ic-d { background: var(--icap); }
+.dl2 .icap-em { background: var(--icap); color: #fff !important; font-style: normal; font-weight: 600; border-radius: 5px; padding: 2px 8px; }
+.blk.icap { background: var(--icap); color: #fff; }
+.pool-picks .check.pill:has([data-oncall]:checked) { border-color: var(--icap); background: color-mix(in srgb, var(--icap) 16%, transparent); }
+@media (max-width: 860px) { .cal-icap small { display: none; } }
 
 /* ---- Vekalet ---- */
 .cal-dep {

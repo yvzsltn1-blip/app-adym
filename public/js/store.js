@@ -5,7 +5,10 @@
      Firebase istemci tarafında başka bir kullanıcının şifresini doğrudan değiştiremediğinden, yöneticinin
      belirlediği şifreler yalnızca yöneticinin okuyabildiği "secrets" koleksiyonunda saklanır; şifre
      değiştirme ve silme bu şifreyle ikincil örnekte oturum açılarak yapılır.
-   - Deneme modu (?demo): Firebase'e hiç bağlanılmaz; veri bu tarayıcının localStorage'ında tutulur ve son
+   - Deneme modu (?demo), canlı kopya: bu tarayıcıda gerçek sürüme yönetici olarak giriş yapılmışsa canlı veri bir kez
+     OKUNUR ve yalnızca o sekmede (sessionStorage) tutulur. Yapılanlar sunucuya yazılmaz; sekme kapanınca silinir,
+     yeniden açılınca canlının son hali alınır.
+   - Deneme modu (?demo), örnek veri (gerçek oturum yoksa): veri bu tarayıcının localStorage'ında tutulur ve son
      değişiklikten DEMO_TTL_HOURS saat sonra kendiliğinden silinir. Oturum sekmeye özeldir (sessionStorage), böylece
      iki sekmede aynı veriyle biri yönetici biri personel olarak denenebilir. İlk açılışta örnek veri ve hazır
      deneme hesapları (DEMO_ACCOUNTS) oluşur. */
@@ -231,6 +234,22 @@ async function firebaseStore() {
         await b.commit();
       } catch (e) { throw friendly(e); }
     },
+    /* İzin ve izinle boşalan nöbetler tek işlemde yazılır: ya ikisi de kaydolur ya hiçbiri. */
+    async saveLeavePlan(config, schedules) {
+      try {
+        await F.runTransaction(db, async tx => {
+          const current = await tx.get(ref('app', 'config'));
+          if ((current.data().updatedAt || 0) !== (config.updatedAt || 0)) throw new Error('Veriler değişti. Tekrar deneyin.');
+          for (const ym of Object.keys(schedules)) {
+            const s = await tx.get(ref('schedules', ym));
+            if (!s.exists() || (s.data().updatedAt || 0) !== (schedules[ym].updatedAt || 0)) throw new Error('Çizelge değişti. Tekrar deneyin.');
+          }
+          const updatedAt = Date.now();
+          tx.set(ref('app', 'config'), clean({ ...config, updatedAt }));
+          for (const ym of Object.keys(schedules)) tx.set(ref('schedules', ym), clean({ ...schedules[ym], updatedAt, updatedBy: me ? me.displayName : '' }));
+        });
+      } catch (e) { throw e.code ? friendly(e) : e; }
+    },
     async saveSchedule(s) { try { await F.setDoc(ref('schedules', s.ym), clean({ ...s, updatedAt: Date.now(), updatedBy: me ? me.displayName : '' })); } catch (e) { throw friendly(e); } },
     async deleteSchedule(ym) { try { await F.deleteDoc(ref('schedules', ym)); } catch (e) { throw friendly(e); } },
     async replaceAll({ config, schedules }) {
@@ -381,11 +400,56 @@ function demoSeed() {
     users: DEMO_ACCOUNTS.map((a, i) => ({ uid: 'u' + i, username: loginKey(a.username), email: isEmail(a.username) ? loginKey(a.username) : undefined, password: a.password, displayName: a.displayName, role: a.role, active: true, personId: a.personId }))
   };
 }
-function demoStore() {
+/* Canlı verinin salt okunur kopyası. Yalnızca getDoc / getDocs kullanılır; bu bağlantıyla hiçbir şey yazılmaz.
+   Döner: { db, at } ya da kopya alınamadıysa { reason: 'signed-out' | 'not-admin' | 'error' }. */
+async function readLive() {
+  let app = null, kill = null;
+  try {
+    const [{ initializeApp, deleteApp }, A, F] = await Promise.all([
+      import(FB + 'firebase-app.js'), import(FB + 'firebase-auth.js'), import(FB + 'firebase-firestore.js')
+    ]);
+    /* Varsayılan ad: gerçek sürümün bu tarayıcıda kayıtlı oturumu bulunur. */
+    app = initializeApp(firebaseConfig); kill = deleteApp;
+    const auth = A.getAuth(app);
+    await auth.authStateReady();
+    const u = auth.currentUser;
+    if (!u) return { reason: 'signed-out' };
+    const fs = F.getFirestore(app), one = (...p) => F.getDoc(F.doc(fs, ...p)), all = async n => { const l = []; (await F.getDocs(F.collection(fs, n))).forEach(d => l.push({ id: d.id, ...d.data() })); return l; };
+    const [mine, setup] = await Promise.all([one('users', u.uid), one('meta', 'setup')]);
+    const d = mine.exists() ? mine.data() : null;
+    if (!d || d.active === false || !(d.role === 'admin' || (setup.exists() && setup.data().adminUid === u.uid))) return { reason: 'not-admin' };
+    const [config, schedules, requests, swaps, callouts, users, docs] = await Promise.all([one('app', 'config'), all('schedules'), all('requests'), all('swaps'), all('callouts'), all('users'), one('documentDrafts', 'settings')]);
+    if (!config.exists()) return { reason: 'error' };
+    const cfg = config.data(), taken = new Set();
+    /* Deneme hesapları: tek yönetici + her etkin personel. Gerçek kimlikler (uid) korunur ki talepler sahibine bağlı kalsın; gerçek şifreler okunmaz. */
+    const accounts = [{ ...DEMO_ACCOUNTS[0], uid: 'u0', active: true, email: DEMO_ACCOUNTS[0].username }].concat((cfg.people || []).filter(p => p.active !== false).map(p => {
+      const x = users.find(k => k.personId === p.id && k.active !== false);
+      let name = (x && !isEmail(x.username) && normalizeUsername(x.username)) || normalizeUsername(E.fullName(p)) || p.id;
+      while (taken.has(name)) name += '.2';
+      taken.add(name);
+      return { uid: x ? x.id : 'd_' + p.id, username: name, password: 'deneme', displayName: E.fullName(p), role: 'user', active: true, personId: p.id };
+    }));
+    return { at: Date.now(), db: clean({ config: cfg, schedules: Object.fromEntries(schedules.map(({ id, ...s }) => [id, s])), requests, swaps, callouts, users: accounts, documentSettings: docs.exists() ? docs.data() : {} }) };
+  } catch (e) {
+    console.warn('Canlı kopya alınamadı:', e);
+    return { reason: 'error' };
+  } finally { if (app) try { await kill(app); } catch (e) { /* yok say */ } }
+}
+const LIVE_KEY = 'nobet-demo-live';
+async function openDemo() {
+  try {
+    const w = JSON.parse(sessionStorage.getItem(LIVE_KEY));
+    if (w && w.db) return demoStore(w);
+  } catch (e) { /* yok say */ }
+  const live = await Promise.race([readLive(), new Promise(r => setTimeout(() => r({ reason: 'error' }), 15000))]);
+  return demoStore(live);
+}
+function demoStore(live) {
+  const isLive = !!live.db;
   const KEY = 'nobet-demo-v3', SKEY = 'nobet-demo-session', TTL = DEMO_TTL_HOURS * 3600e3;
   // Eski sürümün süresiz deneme verisini temizle.
   try { localStorage.removeItem('nobet-demo-v1'); localStorage.removeItem('nobet-demo-v2'); } catch (e) { /* yok say */ }
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ expiresAt: Date.now() + TTL, db })); } catch (e) { /* yok say */ } };
+  const save = () => { if (isLive) { try { sessionStorage.setItem(LIVE_KEY, JSON.stringify({ at: live.at, db })); } catch (e) { /* yok say */ } return; } try { localStorage.setItem(KEY, JSON.stringify({ expiresAt: Date.now() + TTL, db })); } catch (e) { /* yok say */ } };
   const load = () => {
     try {
       const w = JSON.parse(localStorage.getItem(KEY));
@@ -394,12 +458,13 @@ function demoStore() {
     } catch (e) { /* yok say */ }
     return null;
   };
-  let db = load();
+  let db = isLive ? live.db : load();
+  if (isLive) save();
   if (!db) { db = clean(demoSeed()); save(); }
   const listeners = new Set(), authCbs = new Set();
   const persist = () => { save(); listeners.forEach(f => f()); };
   // Başka sekmedeki değişiklikleri (ör. personel talebi) bu sekmeye yansıt.
-  if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('storage', e => {
+  if (!isLive && typeof window !== 'undefined' && window.addEventListener) window.addEventListener('storage', e => {
     if (e.key !== KEY) return;
     db = load() || clean(demoSeed());
     listeners.forEach(f => f());
@@ -413,6 +478,10 @@ function demoStore() {
 
   return {
     mode: 'demo',
+    demo: { live: isLive, at: live.at || 0, reason: live.reason || '' },
+    demoAccounts: () => db.users.filter(u => u.active !== false),
+    /* Sekmedeki kopyayı at; sayfa yenilenince canlının son hali yeniden okunur. */
+    dropLive() { try { sessionStorage.removeItem(LIVE_KEY); } catch (e) { /* yok say */ } },
     async isSetup() { return !!db; },
     async setup({ username, password, displayName, seed }) {
       const cfg = E.defaultConfig();
@@ -453,6 +522,11 @@ function demoStore() {
       persist(); return wait();
     },
     async saveDayPlan(cfg, s) { db.config = clean(cfg); db.schedules[s.ym] = clean({ ...s, updatedAt: Date.now() }); persist(); return wait(); },
+    async saveLeavePlan(config, schedules) {
+      db.config = clean(config);
+      for (const ym of Object.keys(schedules)) db.schedules[ym] = clean({ ...schedules[ym], updatedAt: Date.now() });
+      persist(); return wait();
+    },
     async saveSchedule(s) { db.schedules[s.ym] = clean({ ...s, updatedAt: Date.now() }); persist(); return wait(); },
     async deleteSchedule(ym) { delete db.schedules[ym]; persist(); return wait(); },
     async replaceAll({ config, schedules }) { db.config = clean(config); db.schedules = clean(schedules); persist(); return wait(); },
@@ -549,5 +623,5 @@ function demoStore() {
 
 export async function createStore() {
   const demo = new URLSearchParams(location.search).has('demo');
-  return demo ? demoStore() : firebaseStore();
+  return demo ? openDemo() : firebaseStore();
 }

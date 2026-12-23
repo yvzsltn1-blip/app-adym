@@ -28,16 +28,17 @@ const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(
 const col = n => { let s = ''; for (n++; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + (n - 1) % 26) + s; return s; };
 const up = s => String(s).toLocaleUpperCase('tr');
 
-/* Stil sırası: 0 normal, 1 başlık, 2 gün başlığı, 3 isim, 4 hafta sonu başlığı, 5 tablo başlığı, 6 sayı, 7 metin kenarlıklı */
+/* Stil sırası: 0 normal, 1 başlık, 2 gün başlığı, 3 isim, 4 hafta sonu başlığı, 5 tablo başlığı, 6 sayı, 7 metin kenarlıklı, 8 icapçı (yeşil) */
 const xf = (font, fill, border, align, wrap) => '<xf numFmtId="0" fontId="' + font + '" fillId="' + fill + '" borderId="' + border + '" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="' + align + '" vertical="center"' + (wrap ? ' wrapText="1"' : '') + '/></xf>';
 const STYLES = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
-  '<fonts count="4"><font><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><name val="Arial"/></font><font><b/><sz val="12"/><name val="Arial"/></font><font><b/><sz val="8"/><name val="Arial"/></font></fonts>' +
-  '<fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' +
+  '<fonts count="5"><font><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><name val="Arial"/></font><font><b/><sz val="12"/><name val="Arial"/></font><font><b/><sz val="8"/><name val="Arial"/></font><font><b/><sz val="9"/><color rgb="FFFFFFFF"/><name val="Arial"/></font></fonts>' +
+  '<fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' +
   '<fill><patternFill patternType="solid"><fgColor rgb="FFF2F2F2"/><bgColor indexed="64"/></patternFill></fill>' +
-  '<fill><patternFill patternType="solid"><fgColor rgb="FFFCE4D6"/><bgColor indexed="64"/></patternFill></fill></fills>' +
+  '<fill><patternFill patternType="solid"><fgColor rgb="FFFCE4D6"/><bgColor indexed="64"/></patternFill></fill>' +
+  '<fill><patternFill patternType="solid"><fgColor rgb="FF1B7F52"/><bgColor indexed="64"/></patternFill></fill></fills>' +
   '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color auto="1"/></left><right style="thin"><color auto="1"/></right><top style="thin"><color auto="1"/></top><bottom style="thin"><color auto="1"/></bottom><diagonal/></border></borders>' +
-  '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="8">' +
-  '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' + xf(2, 0, 0, 'center', 1) + xf(3, 2, 1, 'center', 1) + xf(0, 0, 1, 'left', 1) + xf(3, 3, 1, 'center', 1) + xf(1, 2, 1, 'center', 1) + xf(0, 0, 1, 'center', 0) + xf(0, 0, 1, 'left', 0) +
+  '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="9">' +
+  '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' + xf(2, 0, 0, 'center', 1) + xf(3, 2, 1, 'center', 1) + xf(0, 0, 1, 'left', 1) + xf(3, 3, 1, 'center', 1) + xf(1, 2, 1, 'center', 1) + xf(0, 0, 1, 'center', 0) + xf(0, 0, 1, 'left', 0) + xf(4, 4, 1, 'left', 1) +
   '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
 const cs = (r, t, s) => '<c r="' + r + '" s="' + s + '" t="inlineStr"><is><t xml:space="preserve">' + esc(t) + '</t></is></c>';
 const cn = (r, v, s) => '<c r="' + r + '" s="' + s + '"><v>' + v + '</v></c>';
@@ -56,14 +57,18 @@ export function buildXlsx(cfg, schedules, ym) {
   for (let w = 0; w < D; w += 7) {
     let head = '<row r="' + r + '" ht="34" customHeight="1">';
     const lines = posts.map((_, i) => '<row r="' + (r + 1 + i) + '" ht="18" customHeight="1">');
+    /* İcapçı satırı yalnızca icap olan haftalarda eklenir; diğer haftaların düzeni değişmez. */
+    const icap = Array.from({ length: 7 }, (_, k) => (w + k < D ? E.onCallActive(cfg, E.dateOf(ym, w + k)) : [])), most = Math.max(...icap.map(x => x.length)), ir = r + 1 + posts.length;
+    if (most) lines.push('<row r="' + ir + '" ht="' + 26 * most + '" customHeight="1">');
     for (let k = 0; k < 7; k++) {
       const d = w + k; if (d >= D) continue;
       const a = E.dateOf(ym, d), b = E.addDays(a, 1), hol = E.holidayOn(cfg, a), we = [0, 6].includes(E.weekdayOf(a)) || hol;
       head += cs(col(k) + r, E.fmtDate(a) + ' - ' + E.fmtDate(b) + '\n' + up(E.WEEKDAYS[E.weekdayOf(a)]) + ' - ' + up(E.WEEKDAYS[E.weekdayOf(b)]) + (hol ? '\n' + hol.name : ''), we ? 4 : 2);
       posts.forEach((p, i) => { lines[i] += cs(col(k) + (r + 1 + i), E.dayList(sched, p.id, d).map(id => E.listName(E.person(cfg, id))).join(', '), 3); });
+      if (most) lines[posts.length] += cs(col(k) + ir, icap[k].map(id => 'İcapçı: ' + E.listName(E.person(cfg, id))).join('\n'), icap[k].length ? 8 : 3);
     }
     rows.push(head + '</row>', ...lines.map(l => l + '</row>'));
-    r += 1 + posts.length + 1;
+    r += 1 + lines.length + 1;
   }
   const signers = (cfg.settings.signers || []).filter(s => s.name || s.title);
   if (signers.length) {
@@ -89,6 +94,12 @@ export function buildXlsx(cfg, schedules, ym) {
     });
     q++;
   });
+  const icapRows = (cfg.people || []).map(p => ({ p, n: E.onCallDates(cfg, p.id, ym).length })).filter(x => x.n);
+  if (icapRows.length) {
+    sr.push('<row r="' + q + '">' + cs('A' + q, 'İcapçı (08:00–17:00)', 8) + '</row>'); q++;
+    sr.push('<row r="' + q + '" ht="28" customHeight="1">' + ['Personel', 'İcap günü', 'Saat'].map((h, i) => cs(col(i) + q, h, 5)).join('') + '</row>'); q++;
+    icapRows.forEach(x => { sr.push('<row r="' + q + '">' + cs('A' + q, E.fullName(x.p), 7) + cn('B' + q, x.n, 6) + cn('C' + q, x.n * E.ONCALL_HOURS, 6) + '</row>'); q++; });
+  }
   const s2 = sheet([26, 10, 10, 10, 10, 12, 11, 9, 11, 9, 13, 10], sr, sm, true);
 
   return zip([

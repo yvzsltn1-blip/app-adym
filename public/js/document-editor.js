@@ -64,7 +64,9 @@ export async function openDocuments({ cfg, schedules, ym, modal, download, toast
     }
   }
   catch (e) { toast('Belge taslakları yüklenemedi: ' + e.message, 'err'); return; }
-  const defaults = { ...documentDefaults(cfg, ym), ...savedSettings.defaults }, drafts = new Map();
+  /* Boş kaydedilmiş alanlar varsayılanı ezmez (ör. il müdürü adı çıktıda boş kalmasın). */
+  const withDefaults = (base, extra) => { const out = { ...base }; Object.entries(extra || {}).forEach(([k, val]) => { if (String(val ?? '').trim() || !String(base[k] ?? '').trim()) out[k] = val; }); return out; };
+  const defaults = withDefaults(documentDefaults(cfg, ym), savedSettings.defaults), drafts = new Map();
   const selection = { ...(savedSettings.lastSelection || { kind: admin || !kinds.includes('overtime') ? 'signature' : 'overtime', month:ym, personId:people[0]?.id || '' }) };
   if (!kinds.includes(selection.kind)) selection.kind = kinds[0];
   if (!admin) selection.personId = ownId;
@@ -148,7 +150,7 @@ export async function openDocuments({ cfg, schedules, ym, modal, download, toast
           const picked = Array.isArray(draft?.personIds) ? draft.personIds : (cfg.people || []).map(p => p.id);
           picker.querySelectorAll('[data-doc-person]').forEach(c => { c.checked = picked.includes(c.value); });
           const person = E.person(cfg,s.personId);
-          const values = draft?.fields || {...defaults, year:s.month.slice(0,4), registry:person?.code || '', phone:person?.phone || ''};
+          const values = draft?.fields ? withDefaults(Object.fromEntries(['director','directorTitle'].map(k => [k, defaults[k]])), draft.fields) : {...defaults, year:s.month.slice(0,4), registry:person?.code || '', phone:person?.phone || ''};
           Object.keys(fields).forEach(k => { q(`[name=${k}]`).value = values[k] ?? ''; });
           renderedFields = draft?.renderedFields || {...getFields()};
           callShown = CALLOUT_PAGE; renderCalls(Array.isArray(draft?.calloutIds) ? draft.calloutIds : []); layout(s.kind);

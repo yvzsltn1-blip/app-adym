@@ -1,6 +1,6 @@
 /* PNG ve PDF çıktısı: A4 yatay aylık nöbet çizelgesi, basılı takvim dili.
    Beyaz zemin, mürekkep siyahı çizgiler, iki düz renk: sarı şerit asıl görev (ör. Enformasyon Memuru),
-   lacivert şerit 2. nöbetçi. Hafta sonu ve tatil gün numaraları kırmızı. Altta kişi başı özet: her kare bir nöbet.
+   lacivert şerit 2. nöbetçi, yeşil şerit icapçı (08.00 → 17.00). Hafta sonu ve tatil gün numaraları kırmızı. Altta kişi başı özet: her kare bir nöbet.
    Çizim 2480×1754 koordinatlarında yapılır ve 300 DPI'ya (3508×2480) ölçeklenir.
    PDF, aynı görüntüyü tek sayfaya gömen bağımlılıksız küçük bir yazıcıyla üretilir. */
 import * as E from './engine.js';
@@ -8,7 +8,7 @@ import * as E from './engine.js';
 const W = 2480, H = 1754, M = 76, SCALE = 3508 / 2480;
 const C = {
   ink: '#111318', muted: '#5e636e', faint: '#9a9ea8', line: '#c9ccd3', panel: '#f6f6f3', red: '#d23a2e',
-  day: '#ffc527', dayInk: '#231800', night: '#1b2a6b', nightInk: '#ffffff'
+  day: '#ffc527', dayInk: '#231800', night: '#1b2a6b', nightInk: '#ffffff', icap: '#1b7f52', icapInk: '#ffffff'
 };
 const DISPLAY = '"Bricolage Grotesque", "Segoe UI", system-ui, sans-serif';
 const BODY = '"IBM Plex Sans", "Segoe UI", system-ui, sans-serif';
@@ -76,6 +76,7 @@ export async function drawSchedule(cfg, schedules, ym, scale = SCALE) {
   const span = '08.00 → 08.00';
   if (main.length) legend(main[0].name ? titleCase(main[0].name) : hrs + ' saat nöbet', span, C.day);
   extra.forEach(p => { if (E.postLabel(p)) legend(E.postLabel(p), span, C.night); });
+  if (Array.from({ length: D }, (_, d) => E.onCallActive(cfg, E.dateOf(ym, d)).length).some(Boolean)) legend('İcapçı', '08.00 → 17.00', C.icap);
   y += 226;
 
   /* Kişi başı özet satırları */
@@ -85,8 +86,8 @@ export async function drawSchedule(cfg, schedules, ym, scale = SCALE) {
       if (main.some(pst => E.dayList(sched, pst.id, d).includes(p.id))) n++;
       if (extra.some(pst => E.dayList(sched, pst.id, d).includes(p.id))) ex++;
     }
-    return { p, n, ex };
-  }).filter(s => s.n + s.ex);
+    return { p, n, ex, ic: E.onCallDates(cfg, p.id, ym).length };
+  }).filter(s => s.n + s.ex + s.ic);
   const P = stats.length, perRow = Math.min(Math.max(P, 1), 6), sumH = 118;
   const footH = P ? Math.ceil(P / perRow) * sumH + 34 : 0;
 
@@ -111,6 +112,9 @@ export async function drawSchedule(cfg, schedules, ym, scale = SCALE) {
       extra.forEach(pst => E.dayList(sched, pst.id, d).forEach(id => bars.push({ name: E.fullName(E.person(cfg, id)), day: false })));
     }
 
+    const duty = bars.length;
+    E.onCallActive(cfg, date).forEach(id => bars.push({ name: 'İcap: ' + E.fullName(E.person(cfg, id)), icap: true }));
+
     const pad = 14, numSize = Math.min(62, Math.round(ch * 0.27));
     const nw = text(String(d + 1), x + pad, cy + pad + numSize * 0.42, { font: DISPLAY, size: numSize, weight: 700, spacing: -2, color: wk ? C.red : C.ink });
     const note = hol ? hol.name : '';
@@ -123,10 +127,11 @@ export async function drawSchedule(cfg, schedules, ym, scale = SCALE) {
     const top = cy + pad + numSize + 6, room = cy + ch - pad - top, gap = 5;
     const n = bars.length || 1, bh = Math.min(44, (room - (n - 1) * gap) / n);
     const by = cy + ch - pad - (bars.length * bh + (bars.length - 1) * gap);
+    if (sched && !duty) text('BOŞ', x + pad, by - 18, { font: MONO, size: 22, weight: 600, spacing: 3, color: C.red });
     bars.forEach((b, k) => {
       const yy = by + k * (bh + gap);
-      rrect(x + pad, yy, cw - 2 * pad, bh, 5, b.day ? C.day : C.night);
-      text(b.name, x + pad + 13, yy + bh / 2 + 1, { size: Math.min(27, Math.round(bh * 0.62)), weight: b.day ? 600 : 500, color: b.day ? C.dayInk : C.nightInk, max: cw - 2 * pad - 26 });
+      rrect(x + pad, yy, cw - 2 * pad, bh, 5, b.icap ? C.icap : b.day ? C.day : C.night);
+      text(b.name, x + pad + 13, yy + bh / 2 + 1, { size: Math.min(27, Math.round(bh * 0.62)), weight: b.day ? 600 : 500, color: b.icap ? C.icapInk : b.day ? C.dayInk : C.nightInk, max: cw - 2 * pad - 26 });
     });
   }
 
@@ -135,23 +140,23 @@ export async function drawSchedule(cfg, schedules, ym, scale = SCALE) {
   for (let i = 0; i <= 7; i++) g.fillRect(Math.round(M + i * cw) - (i === 7 ? 2 : 0), gy, 2, gridH);
   for (let i = 1; i <= weeks; i++) g.fillRect(M, Math.round(gy + i * ch) - 1, tw, 2);
 
-  /* Kişi başı özet: her kare bir nöbet (sarı asıl görev, lacivert 2. nöbetçi). */
+  /* Kişi başı özet: her kare bir nöbet (sarı asıl görev, lacivert 2. nöbetçi) ya da icap günü (yeşil). */
   if (P) {
     const sy = gy + gridH + 34, bw = tw / perRow;
     rule(sy - 3, 3);
     stats.forEach((s, i) => {
-      const bx = M + (i % perRow) * bw, by = sy + Math.floor(i / perRow) * sumH, tot = s.n + s.ex;
+      const bx = M + (i % perRow) * bw, by = sy + Math.floor(i / perRow) * sumH, tot = s.n + s.ex, sqs = tot + s.ic, sa = tot * hrs + s.ic * E.ONCALL_HOURS;
       if (i % perRow) { g.fillStyle = C.line; g.fillRect(bx, by + 14, 2, sumH - 24); }
       const ix = bx + (i % perRow ? 20 : 0), iw = bw - 36;
       text(E.fullName(s.p), ix, by + 34, { font: DISPLAY, size: 30, weight: 700, spacing: -0.5, max: iw });
-      const sq = Math.min(20, (iw - (tot - 1) * 5) / Math.max(tot, 1));
-      for (let k = 0; k < tot; k++) {
-        g.fillStyle = k < s.n ? C.day : C.night;
+      const sq = Math.min(20, (iw - (sqs - 1) * 5) / Math.max(sqs, 1));
+      for (let k = 0; k < sqs; k++) {
+        g.fillStyle = k < s.n ? C.day : k < tot ? C.night : C.icap;
         g.fillRect(ix + k * (sq + 5), by + 58, sq, sq);
       }
       const line = extra.length
-        ? [s.n ? s.n + ' nöbet' : '', s.ex ? s.ex + ' × 2. nöbetçi' : ''].filter(Boolean).join(' · ') + ' · ' + tot * hrs + ' saat'
-        : tot + ' nöbet · ' + tot * hrs + ' saat';
+        ? [s.n ? s.n + ' nöbet' : '', s.ex ? s.ex + ' × 2. nöbetçi' : '', s.ic ? s.ic + ' icap' : ''].filter(Boolean).join(' · ') + ' · ' + sa + ' saat'
+        : tot + ' nöbet · ' + (s.ic ? s.ic + ' icap · ' : '') + sa + ' saat';
       text(line, ix, by + 100, { font: MONO, size: 20, color: C.muted, max: iw });
     });
   }

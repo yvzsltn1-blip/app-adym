@@ -35,6 +35,10 @@ export function buildInbox(ctx) {
       if (posts.length) push({ id: 'rem-' + dt, at: localMidnight(today), icon: 'alert', title,
         text: E.fmtDateLong(dt) + ' 08:00 · ' + posts.map(id => (E.post(cfg, id) || {}).name || 'Nöbet').join(', '), href: '#/cizelge/' + dt.slice(0, 7) });
     });
+    [[today, 'Bugün icapçısınız'], [tomorrow, 'Yarın icapçısınız']].forEach(([dt, title]) => {
+      if (E.onCallDates(cfg, pid, dt.slice(0, 7)).includes(dt)) push({ id: 'icap-' + dt, at: localMidnight(today), icon: 'alert', title,
+        text: E.fmtDateLong(dt) + ' 08:00–17:00', href: '#/cizelge/' + dt.slice(0, 7) });
+    });
   }
 
   if (pid) {

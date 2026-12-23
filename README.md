@@ -6,11 +6,12 @@
 
 - **24/72 kuralı:** Herkes 24 saat nöbetten sonra en az 72 saat dinlenir. Önceki ayın son günleri de hesaba katılır.
 - **Adil dağılım ve devir:** Her gün, o gün nöbet beklenen kişiler arasında eşit pay olarak bölünür. Bir kişi hakkından fazla nöbet tutarsa (+), sonraki çizelgelerde ona daha az, eksik tutana (−) daha çok nöbet yazılır. Bakiye *Denge* sayfasında görülür.
-- **İzinler:** İzinli günlere nöbet yazılmaz. *Telafi edilir* işaretli izin türlerinde (yıllık izin, rapor, mazeret) kişi izindeyken de hakkı işler; yerine tutanların fazlası sonraki aylarda düşer. *Görevlendirme* gibi telafi gerektirmeyen türlerde pay diğerlerine geçer. Yıllık izin hakkı ve kalan gün (iş günü) izlenir.
+- **İzinler:** İzinli günlere nöbet yazılmaz. *Telafi edilir* işaretli izin türlerinde (yıllık izin, rapor, mazeret) kişi izindeyken de hakkı işler; yerine tutanların fazlası sonraki aylarda düşer. *Görevlendirme* gibi telafi gerektirmeyen türlerde pay diğerlerine geçer. Yıllık izin hakkı ve kalan gün izlenir; kalan izin sonraki yıla devreder, yeni yılın iznini (20 / 30 gün) yönetici İzinler → *Yıllık izin yükle* ile elle girer: hafta sonları sayılır, resmi tatiller düşmez, yarım gün tatil 0,5 gün düşer.
 - **Aylık mesai hedefi (varsayılan 160 saat):** Herkes ayda en az hedef kadar saat nöbet tutar (24 saatlik nöbetle en az 7 nöbet). Yetmezse 2. nöbetçi gibi her gün olmayan görevlere ek gün açılır; ek günler normal nöbet gibi sayılır. Görevler arasında fark yoktur: denge ve bakiye kişi başına tüm görevlerin toplamıyla hesaplanır. İzinli iş günleri mesaiden sayılır. *Ayarlar → Dağıtım kuralları*'ndan değiştirilir ya da kapatılır.
 - **Yasal çalışma süresi ve fazla mesai:** Personel her iş günü 8 saat çalışmakla yükümlüdür (hafta sonu ve resmi tatiller hariç, yarım gün arifeler 4 saat). Çizelge başlığında ayın iş günü ve saati görünür (ör. *23 iş günü · 184 saat*). Çizelge yine aylık hedef (varsayılan 168 saat, *Ayarlar → Dağıtım kuralları*'ndan yönetici değiştirir) üzerinden hazırlanır; kesinleşen her ayda tutulan saatin yasal süreden farkı fazla mesai bakiyesine yazılır (184 − 168 = 16 saat düşer, bakiye eksiye inebilir).
 - **Acil çağrı:** Nöbet dışında çağrılan personel Çizelge'de o güne (bugün veya geçmiş) dokunup *Acil çağrı* ile çalıştığı saat aralığını onaysız kaydeder. Kayıt çizelgede görünmez; *Fazla mesai / Bakiyem → Acil çağrılmalar*'da listelenir, saatleri bakiyeye eklenir. *Belgeler → Fazla çalışma / mesai bildirim formu*'nda en son 5 kayıt listelenir (*Devam et* 5 kayıt daha açar, *Tümünü seç* görünen kayıtları seçer); seçilenler forma satır olarak girer.
 - **Vekalet (şube müdürü yerine):** Yönetici Çizelge'de **Vekalet** düğmesine basıp takvimden başlangıç ve bitiş gününü işaretler, vekil personeli seçer (İzinler → *Vekaletler*'den de eklenir/silinir). Vekil bu günlerde 08:00–17:00 çalışır; vekalet aralığında, aralığın 3 gün öncesinde ve 1 gün sonrasında ona nöbet yazılmaz. Çizelge henüz yoksa oluşturma buna göre yapılır. Çizelge varsa bu günlerdeki nöbetleri iptal edilir ve her biri için yerine tutacak kişi zorunlu olarak seçtirilir (adaylar nöbet sırasına göre en uygundan sıralanır; kurala uyan kimse yoksa ayın kalanı yeniden düzenlenebilir). Vekalet edilen her iş günü kişinin çalışma saatine +8 saat eklenir (yarım gün arifede 4).
+- **İcapçı personel:** Yönetici takvimde bir güne tıklayıp *İcapçı personel* bölümünden bir ya da birkaç kişi seçer. İcapçı 08:00–17:00 çalışır ve öğle arası hariç 8 saat mesai sayılır (seçilen gün hafta sonu ya da tatil olsa da). O gün icapçıya nöbet yazılmaz, bir önceki güne de mümkün oldukça yazılmaz. 8 saat; aylık hedefe, ay özetine, fazla mesai farkına ve bakiye aktarımına girer. İcapçılar sitede ve çıktılarda (PDF, PNG, Excel, yazdırma) yeşil görünür; WhatsApp metnine ve takvim dosyasına (.ics) da eklenir.
 - **Fazla mesai bakiyesi girişi:** Yönetici bakiyeyi saat ya da gün olarak girer (*72*, *72 saat*, *+3 gün*, *-1 gün*; 1 gün = 24 saat). Bakiyeye ekleme/çıkarma ya da toplamı belirleme seçilebilir; ekranda saat ve gün karşılığı birlikte görünür.
 - **İzinde yerine tutma:** İzin onaylanırken ya da girilirken boşalan her nöbet için adaylar en uygundan başlayarak listelenir (kurala uyanlar, bakiyesi en eksik olan önce; uymayanların nedeni yazılır). Yönetici seçer; uygun kimse yoksa ayın kalanı yeniden düzenlenir. Yerine tutana +24, izinliye (telafi gerektiren izinde) −24 saat yansır ve kayda geçer.
 - **Saat bazlı denge:** Denge sayfası çalışılan saat, hak ve bakiyeyi saat olarak gösterir; her kişinin ayrıntısı (ay ay döküm, yerine tutmalar, elle düzeltmeler) yöneticiye ve personelin kendisine açıktır.
@@ -48,11 +49,13 @@
 ```
 py -m http.server 8765 --directory public
 ```
-Sonra http://127.0.0.1:8765/?demo adresini açın (canlıda: https://afetlere.web.app/?demo). Deneme modu Firebase'e
-hiç bağlanmaz; veriler yalnızca o tarayıcıda tutulur ve son değişiklikten 6 saat sonra silinir. Hazır hesaplar
+Sonra http://127.0.0.1:8765/?demo adresini açın (canlıda: https://afetlere.web.app/?demo). Aynı tarayıcıda gerçek
+sürüme yönetici olarak giriş yapılmışsa deneme modu canlı verinin **salt okunur kopyasıyla** açılır: işlemler gerçek sürüme
+yazılmaz, sekme kapanınca silinir, yeniden açınca canlının son hali alınır (*Hesabım → Deneme modunda aç*). Gerçek oturum yoksa
+örnek veri kullanılır; bu veriler yalnızca o tarayıcıda tutulur ve son değişiklikten 6 saat sonra silinir. Örnek verinin hazır hesapları
 (hepsinin şifresi `deneme`): `yonetici@deneme.local` (baş yönetici) ve altı personelin her biri için bir hesap
 (`gulden.genc`, `mehmet.ali.tomar`, `kutay.zengin`, `omer.faruk.tuncer`, `zeynep.elfatkuyu`, `ismail.sirin`).
-Giriş ekranında isme tıklamak doğrudan o hesapla giriş yapar. İki sekmede biri yönetici biri personel olarak aynı veriyle deneyebilirsiniz.
+Giriş ekranında isme tıklamak doğrudan o hesapla giriş yapar. Örnek veride iki sekmede biri yönetici biri personel olarak deneyebilirsiniz; canlı kopyada her sekme ayrıdır.
 
 Motor testi: `node test/engine.test.mjs`
 
